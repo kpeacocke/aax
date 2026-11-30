@@ -1,10 +1,10 @@
 # Development and testing tools for AAX devcontainer
 yamllint==1.38.0
 pre-commit==4.7.0
-commitizen==4.19.4
+commitizen==4.20.1
 pytest==9.2.0
 pytest-timeout==2.4.0
 pytest-cov==7.1.0
 Jinja2==3.1.6
-PyYAML==6.0.3
+PyYAML==6.0.4
 requests==2.34.2
