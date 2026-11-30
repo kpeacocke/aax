@@ -1,5 +1,5 @@
 ansible-core==2.22.0
-certifi==2026.10.23
+certifi==2026.11.20
 cryptography==50.0.2
 msgpack==1.2.4
 pyasn1==0.6.5
@@ -9,5 +9,5 @@ urllib3==2.8.0
 setuptools==84.2.1
 pip==26.3
 black==26.10.1
-filelock==4.2.12
+filelock==4.3.1
 GitPython==3.2.1
