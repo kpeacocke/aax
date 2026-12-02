@@ -135,6 +135,7 @@ Receptor mesh note:
 
 - The Docker Compose receptor mesh connects `awx-receptor` directly to `receptor-execution`, bypassing the `receptor-hop` service. This avoids an unnecessary version-sensitive hop on a single-host deployment where all containers share the same Docker network.
 - The Kubernetes manifests retain the three-node mesh (controller → hop → execution) for multi-zone deployments where network segmentation matters.
+- The bundled AWX execution image includes the Python libssh binding for `ansible.netcommon` network connections. Individual devices and transports still require separate qualification.
 
 ## Portainer Deployment (Synology/NAS)
 
