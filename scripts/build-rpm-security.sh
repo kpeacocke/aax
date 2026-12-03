@@ -21,47 +21,65 @@ build_logged() {
         return "$result"
     fi
 }
-is_retryable_local_export_timeout() {
-    local log="$1"
-    local final_line
-    final_line="$(awk 'NF { final_line=$0 } END { print final_line }' "$log")"
-    [[ "$final_line" =~ ^ERROR:\ failed\ to\ build:\ failed\ to\ solve:\ DeadlineExceeded:\ no\ active\ session\ for\ [[:alnum:]]+:\ context\ deadline\ exceeded$ ]] &&
-        grep -Fq '> exporting to client directory:' "$log"
+# Export artifacts through the daemon image store instead of BuildKit's local
+# exporter, whose long-lived client session expires during slow package builds.
+extract_artifacts() {
+    local image="$1"
+    local destination="${2:?}"
+    local container
+    container="$(docker create "$image" unused)" || return
+    local result=0
+    docker cp "$container:/." "$destination" || result=$?
+    docker rm "$container" >/dev/null || {
+        local cleanup_result=$?
+        echo "Failed to remove artifact container $container" >&2
+        (( result != 0 )) || result=$cleanup_result
+    }
+    (( result == 0 )) || return "$result"
+    # Drop the runtime stubs Docker injects into every created container.
+    rm -rf -- "${destination:?}/.dockerenv" "${destination:?}/dev" "${destination:?}/proc" \
+        "${destination:?}/sys" "$destination/etc/hostname" "$destination/etc/hosts" \
+        "$destination/etc/resolv.conf" || return
+    rmdir -- "$destination/etc" 2>/dev/null || true
+}
+promote_artifacts() {
+    local image="$1"
+    local staging="$2"
+    local destination="$3"
+    rm -rf -- "$staging" || return
+    mkdir -p -- "$staging" || return
+    extract_artifacts "$image" "$staging" || return
+    test -s "$staging/signed-source.src.rpm" || {
+        echo "Missing signed source RPM in $staging" >&2
+        return 1
+    }
+    rm -rf -- "$destination" || return
+    mv -- "$staging" "$destination" || return
+    cp "$destination/rpms/"*.rpm "$output/rpms/" || return
 }
 build_package() {
     local package="$1"
+    local image="aax/rpm-artifacts:$package"
     local destination="$output/packages/$package"
-    local attempt=1
-    while (( attempt <= 2 )); do
-        local attempt_destination="$output/packages/.${package}.attempt${attempt}"
-        local log="$output/logs/$package.log"
-        if (( attempt > 1 )); then
-            log="$output/logs/$package.retry${attempt}.log"
-        fi
-        rm -rf -- "$attempt_destination"
-        if build_logged "$log" -f "$output/Artifacts.Dockerfile" \
-            --build-arg BASE_IMAGE="$base_image" \
-            --build-arg GO_IMAGE=aax/go-security:devel --build-arg GO_ROOT=/go \
-            --build-arg PACKAGE="$package" \
-            --output "type=local,dest=$attempt_destination" "$context"; then
-            test -s "$attempt_destination/signed-source.src.rpm"
-            rm -rf -- "$destination"
-            mv -- "$attempt_destination" "$destination"
-            cp "$destination/rpms/"*.rpm "$output/rpms/"
-            return
-        else
-            local result=$?
-            rm -rf -- "$attempt_destination"
-            if (( attempt == 1 )) &&
-                is_retryable_local_export_timeout "$log"; then
-                echo "BuildKit output session expired for $package; retrying once."
-                sleep 5
-                attempt=$((attempt + 1))
-                continue
-            fi
-            return "$result"
-        fi
-    done
+    local staging="$output/packages/.${package}.staging"
+    build_logged "$output/logs/$package.log" -f "$output/Artifacts.Dockerfile" \
+        --build-arg BASE_IMAGE="$base_image" \
+        --build-arg GO_IMAGE=aax/go-security:devel --build-arg GO_ROOT=/go \
+        --build-arg PACKAGE="$package" \
+        -t "$image" "$context"
+    local result=0
+    promote_artifacts "$image" "$staging" "$destination" || result=$?
+    docker rmi "$image" >/dev/null || {
+        local cleanup_result=$?
+        echo "Failed to remove artifact image $image" >&2
+        (( result != 0 )) || result=$cleanup_result
+    }
+    rm -rf -- "$staging" || {
+        local cleanup_result=$?
+        echo "Failed to remove artifact staging directory $staging" >&2
+        (( result != 0 )) || result=$cleanup_result
+    }
+    return "$result"
 }
 build_logged "$output/logs/bootstrap.log" \
     --target builder-base --build-arg BASE_IMAGE="$base_image" \
