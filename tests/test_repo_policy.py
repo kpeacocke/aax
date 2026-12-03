@@ -227,6 +227,12 @@ def test_gateway_uses_supported_nginx_patch_channel() -> None:
     assert "nginx:1.27-alpine" not in dockerfile
 
 
+def test_gateway_publication_refreshes_os_packages() -> None:
+    """The gateway's apk upgrade layer must not reuse stale cached packages."""
+    workflow = _read(".github/workflows/publish-images.yml")
+    assert "no-cache: ${{ github.event_name == 'schedule' || matrix.image.name == 'gateway' }}" in workflow
+
+
 def test_release_workflow_has_secret_scan_gate() -> None:
     """Release workflow should run a blocking secret scan before release gates."""
     content = _read(".github/workflows/release.yml")
