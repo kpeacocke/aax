@@ -887,7 +887,8 @@ def test_native_output_recipe_preserves_original_signed_source_rpms() -> None:
     native = (ROOT / "scripts/build-rpm-security.sh").read_text()
     assert "COPY --from=builder /build/source.src.rpm /signed-source.src.rpm" in native
     assert '-f "$output/Artifacts.Dockerfile"' in native
-    assert 'test -s "$output/packages/$package/signed-source.src.rpm"' in native
+    assert 'test -s "$attempt_destination/signed-source.src.rpm"' in native
+    assert 'mv -- "$attempt_destination" "$destination"' in native
     assert '--build-arg GO_IMAGE=aax/go-security:devel' in native
 
 
@@ -928,6 +929,69 @@ def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_pat
     package_build = next(index for index, command in enumerate(commands) if "--output " in command)
     assert push < package_build
     assert "/Artifacts.Dockerfile" in commands[package_build]
+
+
+def test_native_package_retries_expired_buildkit_export_session(tmp_path: Path) -> None:
+    env = bundle_evidence(tmp_path)
+    docker = tmp_path / "docker"
+    docker.write_text(
+        '#!/bin/bash\nset -eu\n'
+        'echo "$*" >> "$DOCKER_LOG"\n'
+        'case "$1 $2" in\n'
+        '  "build "*)\n'
+        '    if [[ "$*" == *"--output "* ]]; then\n'
+        '      count="$(grep -c -- "--output " "$DOCKER_LOG" || true)"\n'
+        '      if (( count == 1 )); then\n'
+        '        echo "ERROR: no active session: context deadline exceeded" >&2\n'
+        '        exit 1\n'
+        '      fi\n'
+        '      while (($#)); do\n'
+        '        case "$1" in\n'
+        '          --build-arg)\n'
+        '            shift\n'
+        '            if [[ "$1" == PACKAGE=* ]]; then package="${1#PACKAGE=}"; fi ;;\n'
+        '          --output)\n'
+        '            shift\n'
+        '            destination="${1#type=local,dest=}"\n'
+        '            mkdir -p "$destination/rpms"\n'
+        '            printf signed > "$destination/signed-source.src.rpm"\n'
+        '            printf rpm > "$destination/rpms/$package.rpm" ;;\n'
+        '        esac\n'
+        '        shift\n'
+        '      done\n'
+        '    fi ;;\n'
+        '  "image inspect") echo "$IMAGE_ID" ;;\n'
+        '  "buildx imagetools")\n'
+        '    if [[ "$4" == --raw ]]; then\n'
+        '      jq -n --arg id "$IMAGE_ID" "{config: {digest: \\$id}}"\n'
+        '    else jq -n --arg digest "$MANIFEST_ID" "{digest: \\$digest}"; fi ;;\n'
+        'esac\n'
+    )
+    docker.chmod(0o755)
+    sleep = tmp_path / "sleep"
+    sleep.write_text("#!/bin/sh\nexit 0\n")
+    sleep.chmod(0o755)
+    docker_log = tmp_path / "docker.log"
+    output = tmp_path / "native-output"
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/build-rpm-security.sh"), str(output)], cwd=tmp_path,
+        env={**env, "DOCKER_LOG": str(docker_log), "PATH": f"{tmp_path}:{os.environ['PATH']}",
+             "IMAGE_ID": "sha256:" + "a" * 64, "MANIFEST_ID": "sha256:" + "b" * 64},
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert (output / "logs/apr.log").read_text().find("no active session") >= 0
+    assert (output / "logs/apr.retry2.log").is_file()
+    assert (output / "packages/apr/signed-source.src.rpm").is_file()
+    assert (output / "rpms/apr.rpm").is_file()
+    assert not list((output / "packages").glob(".apr.attempt*"))
+    package_builds = [
+        line for line in docker_log.read_text().splitlines() if "--output " in line
+    ]
+    assert sum("--build-arg PACKAGE=apr" in line for line in package_builds) == 2
+    assert len(package_builds) == len(json.loads(
+        (ROOT / "images/rpm-security/sources.json").read_text()
+    )) + 1
 
 
 def test_branch_dispatch_retains_candidates_without_any_promotion(tmp_path: Path) -> None:
