@@ -994,6 +994,53 @@ def test_native_packages_export_through_image_store_without_client_sessions(
     assert not list((output / "packages").glob(".*.staging"))
 
 
+@pytest.mark.parametrize(
+    "failure,expected", [("copy", 9), ("missing-source", 1), ("remove-container", 10),
+                         ("remove-image", 11), ("copy-and-remove", 9)],
+)
+def test_native_extraction_failure_releases_container_image_and_staging(
+    tmp_path: Path, failure: str, expected: int,
+) -> None:
+    env = bundle_evidence(tmp_path)
+    docker = tmp_path / "docker"
+    docker.write_text(
+        '#!/bin/bash\nset -eu\n'
+        'echo "$*" >> "$DOCKER_LOG"\n'
+        'case "$1 $2" in\n'
+        '  "create "*) printf "cid-%s\\n" "${2#aax/rpm-artifacts:}" ;;\n'
+        '  "cp "*)\n'
+        '    printf partial > "$3/partial"\n'
+        '    if [[ "$FAILURE" == copy* ]]; then exit 9; fi\n'
+        '    if [[ "$FAILURE" != missing-source ]]; then\n'
+        '      printf signed > "$3/signed-source.src.rpm"\n'
+        '      mkdir -p "$3/rpms"; printf rpm > "$3/rpms/apr.rpm"\n'
+        '    fi ;;\n'
+        '  "rm "*) [[ "$FAILURE" != remove-container && "$FAILURE" != copy-and-remove ]] || exit 10 ;;\n'
+        '  "rmi "*) [[ "$FAILURE" != remove-image ]] || exit 11 ;;\n'
+        'esac\n'
+    )
+    docker.chmod(0o755)
+    docker_log = tmp_path / "docker.log"
+    output = tmp_path / "native-output"
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/build-rpm-security.sh"), str(output)], cwd=tmp_path,
+        env={**env, "DOCKER_LOG": str(docker_log), "PATH": f"{tmp_path}:{os.environ['PATH']}",
+             "FAILURE": failure},
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == expected
+    commands = docker_log.read_text().splitlines()
+    assert "rm cid-apr" in commands
+    assert "rmi aax/rpm-artifacts:apr" in commands
+    if failure != "remove-image":
+        assert not (output / "packages/apr").exists()
+    assert not list((output / "packages").glob(".*.staging"))
+    if failure in ("remove-container", "copy-and-remove"):
+        assert "Failed to remove artifact container" in result.stderr
+    if failure == "remove-image":
+        assert "Failed to remove artifact image" in result.stderr
+
+
 def test_branch_dispatch_retains_candidates_without_any_promotion(tmp_path: Path) -> None:
     env = bundle_evidence(tmp_path)
     docker = tmp_path / "docker"
