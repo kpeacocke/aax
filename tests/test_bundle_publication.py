@@ -887,9 +887,11 @@ def test_native_output_recipe_preserves_original_signed_source_rpms() -> None:
     native = (ROOT / "scripts/build-rpm-security.sh").read_text()
     assert "COPY --from=builder /build/source.src.rpm /signed-source.src.rpm" in native
     assert '-f "$output/Artifacts.Dockerfile"' in native
-    assert 'test -s "$attempt_destination/signed-source.src.rpm"' in native
-    assert 'mv -- "$attempt_destination" "$destination"' in native
+    assert 'test -s "$staging/signed-source.src.rpm"' in native
+    assert 'mv -- "$staging" "$destination"' in native
     assert '--build-arg GO_IMAGE=aax/go-security:devel' in native
+    assert "type=local" not in native
+    assert "--output" not in native
 
 
 def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_path: Path) -> None:
@@ -901,7 +903,7 @@ def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_pat
         '#!/bin/bash\nset -eu\n'
         'echo "$*" >> "$DOCKER_LOG"\n'
         'case "$1 $2" in\n'
-        '  "build "*) [[ "$*" != *"--output "* ]] || exit 42 ;;\n'
+        '  "build "*) [[ "$*" != *"--build-arg PACKAGE="* ]] || exit 42 ;;\n'
         '  "image inspect") echo "$IMAGE_ID" ;;\n'
         '  "buildx imagetools")\n'
         '    if [[ "$4" == --raw ]]; then\n'
@@ -926,14 +928,16 @@ def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_pat
     assert (output / "logs/apr.log").is_file()
     commands = log.read_text().splitlines()
     push = next(index for index, command in enumerate(commands) if command.startswith("push "))
-    package_build = next(index for index, command in enumerate(commands) if "--output " in command)
+    package_build = next(
+        index for index, command in enumerate(commands)
+        if "--build-arg PACKAGE=" in command
+    )
     assert push < package_build
     assert "/Artifacts.Dockerfile" in commands[package_build]
 
 
-@pytest.mark.parametrize("failure_kind", ["local_export_timeout", "build_step_timeout"])
-def test_native_package_retries_only_terminal_export_session_timeout(
-    tmp_path: Path, failure_kind: str,
+def test_native_packages_export_through_image_store_without_client_sessions(
+    tmp_path: Path,
 ) -> None:
     env = bundle_evidence(tmp_path)
     docker = tmp_path / "docker"
@@ -941,35 +945,17 @@ def test_native_package_retries_only_terminal_export_session_timeout(
         '#!/bin/bash\nset -eu\n'
         'echo "$*" >> "$DOCKER_LOG"\n'
         'case "$1 $2" in\n'
-        '  "build "*)\n'
-        '    if [[ "$*" == *"--output "* ]]; then\n'
-        '      count="$(grep -c -- "--output " "$DOCKER_LOG" || true)"\n'
-        '      if (( count == 1 )); then\n'
-        '        if [[ "$FAILURE_KIND" == local_export_timeout ]]; then\n'
-        '          echo "#24 ERROR: no active session for abc123: context deadline exceeded" >&2\n'
-        '          echo " > exporting to client directory:" >&2\n'
-        '          echo "ERROR: failed to build: failed to solve: DeadlineExceeded: no active session for abc123: context deadline exceeded" >&2\n'
-        '        else\n'
-        '          echo "#21 RUN go mod download: context deadline exceeded" >&2\n'
-        '          echo "ERROR: failed to build: failed to solve: process \\"go mod download\\" did not complete successfully: exit code: 1" >&2\n'
-        '        fi\n'
-        '        exit 1\n'
-        '      fi\n'
-        '      while (($#)); do\n'
-        '        case "$1" in\n'
-        '          --build-arg)\n'
-        '            shift\n'
-        '            if [[ "$1" == PACKAGE=* ]]; then package="${1#PACKAGE=}"; fi ;;\n'
-        '          --output)\n'
-        '            shift\n'
-        '            destination="${1#type=local,dest=}"\n'
-        '            mkdir -p "$destination/rpms"\n'
-        '            printf signed > "$destination/signed-source.src.rpm"\n'
-        '            printf rpm > "$destination/rpms/$package.rpm" ;;\n'
-        '        esac\n'
-        '        shift\n'
-        '      done\n'
-        '    fi ;;\n'
+        '  "create "*) printf "cid-%s\\n" "${2#aax/rpm-artifacts:}" ;;\n'
+        '  "cp "*)\n'
+        '    package="${2#cid-}"; package="${package%%:*}"\n'
+        '    destination="$3"\n'
+        '    mkdir -p "$destination/rpms" "$destination/srpms" \\\n'
+        '        "$destination/etc" "$destination/dev" "$destination/proc" "$destination/sys"\n'
+        '    printf signed > "$destination/signed-source.src.rpm"\n'
+        '    printf rpm > "$destination/rpms/$package.rpm"\n'
+        '    printf srpm > "$destination/srpms/$package.src.rpm"\n'
+        '    touch "$destination/.dockerenv" "$destination/etc/hosts" \\\n'
+        '        "$destination/etc/hostname" "$destination/etc/resolv.conf" ;;\n'
         '  "image inspect") echo "$IMAGE_ID" ;;\n'
         '  "buildx imagetools")\n'
         '    if [[ "$4" == --raw ]]; then\n'
@@ -978,40 +964,34 @@ def test_native_package_retries_only_terminal_export_session_timeout(
         'esac\n'
     )
     docker.chmod(0o755)
-    sleep = tmp_path / "sleep"
-    sleep.write_text("#!/bin/sh\nexit 0\n")
-    sleep.chmod(0o755)
     docker_log = tmp_path / "docker.log"
     output = tmp_path / "native-output"
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/build-rpm-security.sh"), str(output)], cwd=tmp_path,
         env={**env, "DOCKER_LOG": str(docker_log), "PATH": f"{tmp_path}:{os.environ['PATH']}",
-             "IMAGE_ID": "sha256:" + "a" * 64, "MANIFEST_ID": "sha256:" + "b" * 64,
-             "FAILURE_KIND": failure_kind},
-        capture_output=True, text=True, timeout=30,
+             "IMAGE_ID": "sha256:" + "a" * 64, "MANIFEST_ID": "sha256:" + "b" * 64},
+        capture_output=True, text=True, timeout=60,
     )
-    package_log = (output / "logs/apr.log").read_text()
-    package_builds = [
-        line for line in docker_log.read_text().splitlines() if "--output " in line
-    ]
-    apr_builds = [line for line in package_builds if "--build-arg PACKAGE=apr" in line]
-    assert len(apr_builds) == (2 if failure_kind == "local_export_timeout" else 1)
-    assert "context deadline exceeded" in package_log
-    if failure_kind == "local_export_timeout":
-        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
-        assert (output / "logs/apr.retry2.log").is_file()
-        assert (output / "packages/apr/signed-source.src.rpm").is_file()
-        assert (output / "rpms/apr.rpm").is_file()
-        assert not list((output / "packages").glob(".apr.attempt*"))
-        assert len(package_builds) == len(json.loads(
-            (ROOT / "images/rpm-security/sources.json").read_text()
-        )) + 1
-    else:
-        assert result.returncode != 0
-        assert len(package_builds) == 1
-        assert not (output / "logs/apr.retry2.log").exists()
-        assert not (output / "packages/apr").exists()
-        assert not list((output / "packages").glob(".apr.attempt*"))
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    packages = json.loads((ROOT / "images/rpm-security/sources.json").read_text())
+    commands = docker_log.read_text().splitlines()
+    assert all("--output" not in command for command in commands)
+    package_builds = [command for command in commands if "--build-arg PACKAGE=" in command]
+    assert len(package_builds) == len(packages)
+    for command in package_builds:
+        assert " -t aax/rpm-artifacts:" in f" {command}"
+    creates = [command for command in commands if command.startswith("create ")]
+    removed = [command for command in commands if command.startswith("rm ")]
+    untagged = [command for command in commands if command.startswith("rmi ")]
+    assert len(creates) == len(removed) == len(untagged) == len(packages)
+    for package in packages:
+        directory = output / "packages" / package
+        assert (directory / "signed-source.src.rpm").read_text() == "signed"
+        assert (directory / f"srpms/{package}.src.rpm").is_file()
+        assert (output / f"rpms/{package}.rpm").is_file()
+        for stub in (".dockerenv", "dev", "proc", "sys", "etc"):
+            assert not (directory / stub).exists()
+    assert not list((output / "packages").glob(".*.staging"))
 
 
 def test_branch_dispatch_retains_candidates_without_any_promotion(tmp_path: Path) -> None:
