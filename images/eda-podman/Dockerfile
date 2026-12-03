@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=quay.io/centos/centos@sha256:99a7748660352b7d87e5689805ddafa6209d6019d0c5b642b5354656dff02be3
+ARG BASE_IMAGE=quay.io/centos/centos@sha256:11518b98d8191980149b4dbcfa32a58d220e2aae07837cc8e4186be19cb0c0d2
 # hadolint ignore=DL3006
 FROM ${BASE_IMAGE}
 

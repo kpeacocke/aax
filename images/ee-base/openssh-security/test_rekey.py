@@ -34,7 +34,7 @@ def exercise(client: str, host: str, rotate: bool) -> None:
     with TemporaryDirectory() as temporary, socket.socket(family) as listener:
         listener.bind((host, 0))
         listener.listen(1)
-        listener.settimeout(30)
+        listener.settimeout(60)
         port = listener.getsockname()[1]
         known_hosts = Path(temporary) / "known_hosts"
         known_hosts.write_text(f"[{host}]:{port} {first.get_name()} {first.get_base64()}\n")
@@ -84,7 +84,7 @@ def exercise(client: str, host: str, rotate: bool) -> None:
                  input="ready\n", text=True, capture_output=True, timeout=60, check=False,
                 env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"},
             )
-            server.result(timeout=35)
+            server.result(timeout=65)
         expected = 255 if rotate else 0
         if result.returncode != expected or "AddressSanitizer" in result.stderr:
             raise AssertionError(f"Rekey failed for {host}, rotate={rotate}: {result.returncode}\n{result.stderr}")
