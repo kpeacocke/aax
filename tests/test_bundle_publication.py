@@ -931,7 +931,10 @@ def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_pat
     assert "/Artifacts.Dockerfile" in commands[package_build]
 
 
-def test_native_package_retries_expired_buildkit_export_session(tmp_path: Path) -> None:
+@pytest.mark.parametrize("failure_kind", ["local_export_timeout", "build_step_timeout"])
+def test_native_package_retries_only_terminal_export_session_timeout(
+    tmp_path: Path, failure_kind: str,
+) -> None:
     env = bundle_evidence(tmp_path)
     docker = tmp_path / "docker"
     docker.write_text(
@@ -942,7 +945,14 @@ def test_native_package_retries_expired_buildkit_export_session(tmp_path: Path) 
         '    if [[ "$*" == *"--output "* ]]; then\n'
         '      count="$(grep -c -- "--output " "$DOCKER_LOG" || true)"\n'
         '      if (( count == 1 )); then\n'
-        '        echo "ERROR: no active session: context deadline exceeded" >&2\n'
+        '        if [[ "$FAILURE_KIND" == local_export_timeout ]]; then\n'
+        '          echo "#24 ERROR: no active session for abc123: context deadline exceeded" >&2\n'
+        '          echo " > exporting to client directory:" >&2\n'
+        '          echo "ERROR: failed to build: failed to solve: DeadlineExceeded: no active session for abc123: context deadline exceeded" >&2\n'
+        '        else\n'
+        '          echo "#21 RUN go mod download: context deadline exceeded" >&2\n'
+        '          echo "ERROR: failed to build: failed to solve: process \\"go mod download\\" did not complete successfully: exit code: 1" >&2\n'
+        '        fi\n'
         '        exit 1\n'
         '      fi\n'
         '      while (($#)); do\n'
@@ -976,22 +986,32 @@ def test_native_package_retries_expired_buildkit_export_session(tmp_path: Path) 
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/build-rpm-security.sh"), str(output)], cwd=tmp_path,
         env={**env, "DOCKER_LOG": str(docker_log), "PATH": f"{tmp_path}:{os.environ['PATH']}",
-             "IMAGE_ID": "sha256:" + "a" * 64, "MANIFEST_ID": "sha256:" + "b" * 64},
+             "IMAGE_ID": "sha256:" + "a" * 64, "MANIFEST_ID": "sha256:" + "b" * 64,
+             "FAILURE_KIND": failure_kind},
         capture_output=True, text=True, timeout=30,
     )
-    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
-    assert (output / "logs/apr.log").read_text().find("no active session") >= 0
-    assert (output / "logs/apr.retry2.log").is_file()
-    assert (output / "packages/apr/signed-source.src.rpm").is_file()
-    assert (output / "rpms/apr.rpm").is_file()
-    assert not list((output / "packages").glob(".apr.attempt*"))
+    package_log = (output / "logs/apr.log").read_text()
     package_builds = [
         line for line in docker_log.read_text().splitlines() if "--output " in line
     ]
-    assert sum("--build-arg PACKAGE=apr" in line for line in package_builds) == 2
-    assert len(package_builds) == len(json.loads(
-        (ROOT / "images/rpm-security/sources.json").read_text()
-    )) + 1
+    apr_builds = [line for line in package_builds if "--build-arg PACKAGE=apr" in line]
+    assert len(apr_builds) == (2 if failure_kind == "local_export_timeout" else 1)
+    assert "context deadline exceeded" in package_log
+    if failure_kind == "local_export_timeout":
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        assert (output / "logs/apr.retry2.log").is_file()
+        assert (output / "packages/apr/signed-source.src.rpm").is_file()
+        assert (output / "rpms/apr.rpm").is_file()
+        assert not list((output / "packages").glob(".apr.attempt*"))
+        assert len(package_builds) == len(json.loads(
+            (ROOT / "images/rpm-security/sources.json").read_text()
+        )) + 1
+    else:
+        assert result.returncode != 0
+        assert len(package_builds) == 1
+        assert not (output / "logs/apr.retry2.log").exists()
+        assert not (output / "packages/apr").exists()
+        assert not list((output / "packages").glob(".apr.attempt*"))
 
 
 def test_branch_dispatch_retains_candidates_without_any_promotion(tmp_path: Path) -> None:

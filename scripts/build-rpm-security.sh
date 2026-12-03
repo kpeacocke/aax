@@ -21,6 +21,13 @@ build_logged() {
         return "$result"
     fi
 }
+is_retryable_local_export_timeout() {
+    local log="$1"
+    local final_line
+    final_line="$(awk 'NF { final_line=$0 } END { print final_line }' "$log")"
+    [[ "$final_line" =~ ^ERROR:\ failed\ to\ build:\ failed\ to\ solve:\ DeadlineExceeded:\ no\ active\ session\ for\ [[:alnum:]]+:\ context\ deadline\ exceeded$ ]] &&
+        grep -Fq '> exporting to client directory:' "$log"
+}
 build_package() {
     local package="$1"
     local destination="$output/packages/$package"
@@ -46,7 +53,7 @@ build_package() {
             local result=$?
             rm -rf -- "$attempt_destination"
             if (( attempt == 1 )) &&
-                grep -Eq 'no active session|DeadlineExceeded|context deadline exceeded' "$log"; then
+                is_retryable_local_export_timeout "$log"; then
                 echo "BuildKit output session expired for $package; retrying once."
                 sleep 5
                 attempt=$((attempt + 1))
