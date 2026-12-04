@@ -192,6 +192,17 @@ that boundary, including the incompatible minor update 2.4.0.
 Retain 2.3.0 until the DAB models, migrations,
 token and scope tests support a coordinated major upgrade. A green tooling-image
 PR check does not test this application dependency relationship.
+The DAB wheel builder pins cryptography 50.0.2 and the coordinated OpenTelemetry
+SDK/instrumentation releases 1.45.2/0.66b2 used by the patched runtime.
+Cryptography 51 changes Fernet subclass construction, and OpenTelemetry 1.46
+removes the legacy logging handler used by the pinned sources. Upgrades require
+source compatibility work, not an unconstrained builder dependency refresh.
+The builder runs upstream encryption tests alongside OAuth and API documentation
+tests so encryption compatibility is checked before exporting the wheel.
+
+The decision environment retains ansible-core 2.21.7 on Python 3.12.
+Ansible-core 2.22 requires Python 3.13 or newer; the separate Python 3.15
+runtimes can retain their 2.22 pins.
 
 ### AWX worker protocol diagnostics
 

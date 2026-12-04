@@ -116,14 +116,14 @@
     "release": "6.el9.aax.1"
   },
   "rsync": {
-    "url": "https://vault.almalinux.org/9.8/BaseOS/Source/Packages/rsync-3.2.7-1.el9_8.src.rpm",
-    "sha256": "7081ea7ef856df9a3e76f7ea21b9145fd9e292233f32a07639891062f5984999",
-    "release": "2.el9.aax.1"
+    "url": "https://vault.almalinux.org/9.9/BaseOS/Source/Packages/rsync-3.2.7-4.el9_9.src.rpm",
+    "sha256": "770a31ce3c74fd0c0c216b6c8b4e76d069ad1f15406b719c1b16acd4f151325b",
+    "release": "5.el9.aax.1"
   },
   "skopeo": {
-    "url": "https://vault.almalinux.org/9.8/AppStream/Source/Packages/skopeo-1.22.2-9.el9_8.src.rpm",
-    "sha256": "1031a266cc0495f16c34289d2070739e542511a3fc647371723200c08c399fe3",
-    "release": "10.el9.aax.4"
+    "url": "https://vault.almalinux.org/9.9/AppStream/Source/Packages/skopeo-1.22.2-6.el9_9.src.rpm",
+    "sha256": "cabe2acf04fa2f74066af202f7b2ace9fbabf9165a996d306e28fe57581b383b",
+    "release": "7.el9.aax.1"
   },
   "sqlite": {
     "url": "https://vault.almalinux.org/9.9/BaseOS/Source/Packages/sqlite-3.34.1-12.el9_9.src.rpm",
@@ -139,5 +139,10 @@
     "url": "https://vault.almalinux.org/9.9/BaseOS/Source/Packages/util-linux-2.37.4-28.el9_9.1.src.rpm",
     "sha256": "ff173bbe85629e7364067353cf41024b25098136bc3d2c9d21127834d60e0e5d",
     "release": "29.el9.aax.1"
+  },
+  "vim": {
+    "url": "https://vault.almalinux.org/9.9/BaseOS/Source/Packages/vim-8.2.2637-44.el9_9.src.rpm",
+    "sha256": "c9755c25b1d214272389ec53e77e05d64caeee70b0b995e4a4e573a6b458596f",
+    "release": "45.el9.aax.1"
   }
 }
