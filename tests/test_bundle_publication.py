@@ -11,6 +11,7 @@ import subprocess
 import runpy
 import sys
 import tarfile
+import time
 import zipfile
 
 import pytest
@@ -892,6 +893,49 @@ def test_native_output_recipe_preserves_original_signed_source_rpms() -> None:
     assert '--build-arg GO_IMAGE=aax/go-security:devel' in native
     assert "type=local" not in native
     assert "--output" not in native
+
+
+@pytest.mark.parametrize("exit_code", [0, 42])
+def test_native_build_streams_output_before_completion(tmp_path: Path, exit_code: int) -> None:
+    native = (ROOT / "scripts/build-rpm-security.sh").read_text()
+    function = native.split("build_logged() {", 1)[1].split("# Export artifacts", 1)[0]
+    docker = tmp_path / "docker"
+    release = tmp_path / "release"
+    docker.write_text(
+        '#!/bin/bash\n'
+        'echo "compiler output"\n'
+        'echo "test output" >&2\n'
+        'while [[ ! -f "$RELEASE" ]]; do sleep 0.05; done\n'
+        'exit "$BUILD_EXIT"\n'
+    )
+    docker.chmod(0o755)
+    log = tmp_path / "build.log"
+    console = tmp_path / "console.log"
+    with console.open("w") as stream:
+        process = subprocess.Popen(
+            ["bash", "-c", 'set -euo pipefail\nbuild_logged() {' + function
+             + '\nbuild_logged "$BUILD_LOG"\n'],
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                 "RELEASE": str(release), "BUILD_EXIT": str(exit_code), "BUILD_LOG": str(log)},
+            stdout=stream, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while "test output" not in console.read_text() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert process.poll() is None
+            assert "compiler output" in console.read_text()
+            assert "test output" in console.read_text()
+            assert log.read_text() == "compiler output\ntest output\n"
+        finally:
+            release.touch()
+            process.wait(timeout=10)
+    assert process.returncode == exit_code
+    if exit_code:
+        assert "failed after" in console.read_text()
+        assert "(exit 42)" in console.read_text()
+    else:
+        assert "Completed RPM security stage in" in console.read_text()
 
 
 def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_path: Path) -> None:

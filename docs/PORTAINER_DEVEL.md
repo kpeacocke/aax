@@ -47,6 +47,9 @@ The workflow no longer builds the entire bundle on one runner:
    pip image; the compiler image is retained for investigation and reuse.
    The archive includes original signed source RPMs, signature evidence, rebuilt
    source/binary RPMs, build recipes and logs.
+   Native builds stream compiler and test output live to the Actions log while
+   retaining complete per-stage logs. Stage boundaries report start times,
+   elapsed seconds and failure exit codes; the source rebuilds run sequentially.
 3. Separate Receptor and rulebook patch/scan runners produce the exact dependency
    images consumed by AWX EE and the decision environment. Seven more independent
    patch/scan runners complete the other images. Each candidate passes both Trivy
