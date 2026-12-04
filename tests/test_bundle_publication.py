@@ -1566,6 +1566,37 @@ def test_rpm_installer_only_upgrades_existing_packages_and_checks_result(
         assert "expected 0:2-1.x86_64, found 0:3-1.x86_64" in result.stderr
 
 
+@pytest.mark.parametrize("package", ["icu", "sqlite", "gzip"])
+def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
+    tmp_path: Path, package: str,
+) -> None:
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    commands = {
+        "cat": '#!/bin/sh\nprintf "%s\\n" "$PACKAGE"\n',
+        "rpmbuild": '#!/bin/sh\nprintf "%s\\n" "$@" > "$RPM_ARGS"\n',
+        "tee": '#!/bin/sh\n/bin/cat >/dev/null\n',
+        "find": '#!/bin/sh\nprintf "built.rpm\\n"\n',
+    }
+    for name, content in commands.items():
+        executable = binary / name
+        executable.write_text(content)
+        executable.chmod(0o755)
+    args = tmp_path / "rpm-args"
+    result = subprocess.run(
+        ["bash", str(ROOT / "images/rpm-security/build.sh")],
+        env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}",
+             "PACKAGE": package, "RPM_ARGS": str(args)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    arguments = args.read_text().splitlines()
+    assert ("_smp_mflags -j1" in arguments) == (package in ("icu", "sqlite"))
+    assert ("_lto_cflags -flto=2 -ffat-lto-objects" in arguments) == (
+        package in ("icu", "sqlite")
+    )
+
+
 def test_native_brotli_source_includes_decoder_security_backport() -> None:
     sources = json.loads((ROOT / "images/rpm-security/sources.json").read_text())
     assert sources["brotli"] == {

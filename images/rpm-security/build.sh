@@ -2,8 +2,8 @@
 set -euo pipefail
 package="$(cat /build/package)"
 set --
-if [[ "$package" == icu ]]; then
-    # ICU's recursive linker inherits unusable jobserver FDs. Avoid that
+if [[ "$package" == icu || "$package" == sqlite ]]; then
+    # These recursive linkers can inherit unusable jobserver FDs. Avoid that
     # jobserver while retaining LTO with an explicit, bounded worker count.
     set -- --define '_smp_mflags -j1' --define '_lto_cflags -flto=2 -ffat-lto-objects'
 fi
