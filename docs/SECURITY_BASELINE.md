@@ -166,9 +166,11 @@ not protect EDA or Hub's separate virtual environments. The decision environment
 is headless: it excludes the complete `libX11*` (including `libX11-xcb`) and
 `libXtst*` GUI package families while retaining the headless JVM and its
 dependencies. The rulebook, decision environment and EDA controller replace the vulnerable CentOS
-OpenJDK 17 package with official Temurin 17.0.21+9 JRE archives, verified against
+OpenJDK 17 package with official Temurin 17.0.21.1+2 JRE archives, verified against
 the upstream release's architecture-specific SHA256 hashes. CentOS Stream did
 not yet offer the fixed package for CVE-2026-91415 when this change was made.
+The `17.0.21.1+2` hotfix also addresses CVE-2026-114938, CVE-2026-114939,
+CVE-2026-114940 and CVE-2026-114942 reported by the updated scanner database.
 The patched JRE is shared from the exact scanned rulebook image into both the
 decision image and EDA controller, including its dispatcher and WebSocket services.
 The minimal rulebook base removes its old JVM with `microdnf`; the decision
@@ -176,6 +178,9 @@ and EDA controller bases use `dnf`. Missing package managers fail the build expl
 The image build verifies Java remains executable, sets its explicit library
 path, and initializes the real Drools JPY engine in both rulebook runtimes as the unprivileged runtime user,
 and publication still requires a real rulebook smoke test and image scan.
+The nested runtime smoke streams its fixture into a temporary regular file
+inside the unprivileged decision container before invoking `ansible-rulebook`;
+the CLI rejects `/dev/stdin` when it is a pipe.
 
 EDA retains Django 5.2.19: the pinned controller requires Django below 5.3,
 and its DAB integration does not support Django 6. Removing a resolver bound

@@ -175,6 +175,10 @@ their own vendor/release identifiers; installed RPM metadata is not rewritten.
 The Brotli recipe uses signed EL9 `1.0.9-10.el9_8.1` sources, including the
 CVE-2026-111497 decoder backport, rebuilt as `1.0.9-11.el9.aax.1`. This updates
 installed `libbrotli` without removing the library or its consumers.
+The util-linux recipe uses signed EL9 `2.37.4-28.el9_9.1` sources, including
+the CVE-2026-53613 mount-target and CVE-2026-53615 EBR-validation backports,
+rebuilt as `2.37.4-29.el9.aax.1`. Only already-installed subpackages are upgraded,
+including `libblkid`, `libmount`, `libsmartcols` and `libuuid`.
 The system setuptools compatibility package receives a real Unicode exclusion
 backport, including a regression that inspects the resulting source archive.
 

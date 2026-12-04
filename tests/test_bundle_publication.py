@@ -1335,19 +1335,28 @@ def test_nested_runtime_receipt_requires_https_and_real_range_debug_marker(
         'echo "$*" >> "$DOCKER_LOG"\n'
         'case "$*" in\n'
         '  *"python3.12 -c"*) [[ "$HTTPS_FAILS" != true ]] || exit 1 ;;\n'
-        '  *"--rulebook /dev/stdin"*)\n'
-        '    if [[ "$MARKER" == true ]]; then echo AAX_DECISION_SECURITY_SMOKE_PASSED;\n'
-        '    else echo "No range events processed"; fi ;;\n'
+        '  *"exec ansible-rulebook --rulebook"*) bash -ec "${@: -1}" ;;\n'
         '  "exec -i aax-eda-podman-test podman load") cat >/dev/null ;;\n'
         'esac\n'
     )
     docker.chmod(0o755)
+    rulebook = tmp_path / "ansible-rulebook"
+    rulebook.write_text(
+        '#!/bin/bash\nset -eu\n'
+        '[[ "$1" == --rulebook && -f "$2" ]]\n'
+        'cmp "$2" "$EXPECTED_RULEBOOK"\n'
+        'rm "$2"\n'
+        'if [[ "$MARKER" == true ]]; then echo AAX_DECISION_SECURITY_SMOKE_PASSED;\n'
+        'else echo "No range events processed"; fi\n'
+    )
+    rulebook.chmod(0o755)
     log = tmp_path / "docker.log"
     result = subprocess.run(
         ["bash", "-c", script("Verify nested Podman execution and outbound HTTPS")],
         cwd=tmp_path, env={**env, "PATH": f"{tmp_path}:{os.environ['PATH']}",
                           "DOCKER_LOG": str(log), "HTTPS_FAILS": str(https_fails).lower(),
-                          "MARKER": str(marker).lower()},
+                          "MARKER": str(marker).lower(), "TMPDIR": str(tmp_path),
+                          "EXPECTED_RULEBOOK": str(ROOT / "tests/fixtures/eda-smoke.yml")},
         capture_output=True, text=True, timeout=30,
     )
     success = not https_fails and marker
@@ -1358,7 +1367,7 @@ def test_nested_runtime_receipt_requires_https_and_real_range_debug_marker(
     assert "docker system" not in commands
     assert "localhost/eda-decision-environment:devel python3.12 -c" in commands
     if success:
-        assert "--rulebook /dev/stdin --shutdown-delay 1" in commands
+        assert 'exec ansible-rulebook --rulebook "$rulebook" --shutdown-delay 1' in commands
         recorded = json.loads(receipt.read_text())
         assert recorded["podman"]["name"] == "eda-podman"
         assert recorded["decision"]["name"] == "eda-decision-environment"
@@ -1610,7 +1619,7 @@ def test_rpm_installer_only_upgrades_existing_packages_and_checks_result(
         assert "expected 0:2-1.x86_64, found 0:3-1.x86_64" in result.stderr
 
 
-@pytest.mark.parametrize("package", ["icu", "sqlite", "gzip"])
+@pytest.mark.parametrize("package", ["icu", "sqlite", "util-linux", "gzip"])
 def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
     tmp_path: Path, package: str,
 ) -> None:
@@ -1635,9 +1644,9 @@ def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
     )
     assert result.returncode == 0, result.stderr
     arguments = args.read_text().splitlines()
-    assert ("_smp_mflags -j1" in arguments) == (package in ("icu", "sqlite"))
+    assert ("_smp_mflags -j1" in arguments) == (package in ("icu", "sqlite", "util-linux"))
     assert ("_lto_cflags -flto=2 -ffat-lto-objects" in arguments) == (
-        package in ("icu", "sqlite")
+        package in ("icu", "sqlite", "util-linux")
     )
 
 

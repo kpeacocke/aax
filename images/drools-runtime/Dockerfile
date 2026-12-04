@@ -10,12 +10,12 @@ RUN git apply /tmp/jackson.patch && \
     mvn -B -ntp -pl drools-ansible-rulebook-integration-runtime -am package
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \
-      amd64) arch=x64; checksum=9f41bf88c7900c7097444a1bdeb84146ae692bc08842490ab098063c74bf9a8a ;; \
-      arm64) arch=aarch64; checksum=1114f09d6174f54270c3117410b5e4022b43ebc0b43b751af08b927c55ed7bb5 ;; \
+      amd64) arch=x64; checksum=5a092a0bc21de4c3d855480edd7945be9cfe157b38cdb84dac280511893bb009 ;; \
+      arm64) arch=aarch64; checksum=ed968eb2cde06ba38c3d957956cab7faced9181aaeebed4904f89e2e6efa8d11 ;; \
       *) echo "Unsupported Java runtime architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac && \
     curl --fail --location --retry 3 --max-time 120 \
-      "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/OpenJDK17U-jre_${arch}_linux_hotspot_17.0.21_9.tar.gz" \
+      "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_${arch}_linux_hotspot_17.0.21.1_2.tar.gz" \
       --output /tmp/jre.tar.gz && \
     echo "${checksum}  /tmp/jre.tar.gz" | sha256sum --check - && \
     mkdir /jre && tar -xzf /tmp/jre.tar.gz --strip-components=1 -C /jre && \

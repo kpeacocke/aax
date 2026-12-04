@@ -417,8 +417,9 @@ jobs:
             "import urllib.request; assert urllib.request.urlopen('https://api.github.com', timeout=20).status == 200"
           docker run --rm -i --network "$network" --entrypoint podman eda-podman:devel \
             --remote --url tcp://aax-eda-podman-test:8888 run --rm -i \
-            localhost/eda-decision-environment:devel ansible-rulebook \
-            --rulebook /dev/stdin --shutdown-delay 1 < tests/fixtures/eda-smoke.yml \
+            --entrypoint /bin/sh localhost/eda-decision-environment:devel -ec \
+            'rulebook="$(mktemp)"; cat > "$rulebook"; exec ansible-rulebook --rulebook "$rulebook" --shutdown-delay 1' \
+            < tests/fixtures/eda-smoke.yml \
             | tee bundle-reports/eda-rulebook-smoke.log
           grep -Fq AAX_DECISION_SECURITY_SMOKE_PASSED bundle-reports/eda-rulebook-smoke.log
           jq -n --slurpfile podman candidate-maps/gated/eda-podman.json \
