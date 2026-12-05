@@ -12,12 +12,13 @@ printf '\nCOPY --from=builder /build/source.src.rpm /signed-source.src.rpm\n' \
 build_logged() {
     local log="$1"
     shift
-    echo "Building RPM security stage; full log: $log"
-    if docker build --progress=plain "$@" > "$log" 2>&1; then
-        tail -n 10 "$log"
+    local started=$SECONDS
+    echo "Starting RPM security stage at $(date -u +%FT%TZ); full log: $log"
+    if docker build --progress=plain "$@" 2>&1 | tee "$log"; then
+        echo "Completed RPM security stage in $((SECONDS - started))s; full log: $log"
     else
         local result=$?
-        tail -n 100 "$log" >&2
+        echo "RPM security stage failed after $((SECONDS - started))s (exit $result); full log: $log" >&2
         return "$result"
     fi
 }

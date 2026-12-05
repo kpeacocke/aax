@@ -104,6 +104,10 @@ The runtime patch stage force-installs the wheel supplied by the maintained
 pip build, even if an inherited image reports the same package version. Version
 equality alone cannot prove that a downstream wheel contains the current
 vendored security fixes.
+The importlib-only wheel is built from pinned pip 26.3 source as `26.3+aax.3`.
+Runtime manifests must not pin upstream pip and replace that wheel. Preflight
+rejects those pins, and post-install checks verify the deprecated backend is
+still absent after resolving runtime requirements.
 
 Hub's exact DAB dependency is rendered from the same retained upstream version
 used to build its tested source-patched wheel, not a hardcoded development
@@ -166,9 +170,11 @@ not protect EDA or Hub's separate virtual environments. The decision environment
 is headless: it excludes the complete `libX11*` (including `libX11-xcb`) and
 `libXtst*` GUI package families while retaining the headless JVM and its
 dependencies. The rulebook, decision environment and EDA controller replace the vulnerable CentOS
-OpenJDK 17 package with official Temurin 17.0.21+9 JRE archives, verified against
+OpenJDK 17 package with official Temurin 17.0.21.1+2 JRE archives, verified against
 the upstream release's architecture-specific SHA256 hashes. CentOS Stream did
 not yet offer the fixed package for CVE-2026-91415 when this change was made.
+The `17.0.21.1+2` hotfix also addresses CVE-2026-114938, CVE-2026-114939,
+CVE-2026-114940 and CVE-2026-114942 reported by the updated scanner database.
 The patched JRE is shared from the exact scanned rulebook image into both the
 decision image and EDA controller, including its dispatcher and WebSocket services.
 The minimal rulebook base removes its old JVM with `microdnf`; the decision
@@ -176,6 +182,9 @@ and EDA controller bases use `dnf`. Missing package managers fail the build expl
 The image build verifies Java remains executable, sets its explicit library
 path, and initializes the real Drools JPY engine in both rulebook runtimes as the unprivileged runtime user,
 and publication still requires a real rulebook smoke test and image scan.
+The nested runtime smoke streams its fixture into a temporary regular file
+inside the unprivileged decision container before invoking `ansible-rulebook`;
+the CLI rejects `/dev/stdin` when it is a pipe.
 
 EDA retains Django 5.2.19: the pinned controller requires Django below 5.3,
 and its DAB integration does not support Django 6. Removing a resolver bound
@@ -187,6 +196,37 @@ that boundary, including the incompatible minor update 2.4.0.
 Retain 2.3.0 until the DAB models, migrations,
 token and scope tests support a coordinated major upgrade. A green tooling-image
 PR check does not test this application dependency relationship.
+The DAB wheel builder pins cryptography 50.0.2 and the coordinated OpenTelemetry
+SDK/instrumentation releases 1.45.2/0.66b2 used by the patched runtime.
+Cryptography 51 changes Fernet subclass construction, and OpenTelemetry 1.46
+removes the legacy logging handler used by the pinned sources. Upgrades require
+source compatibility work, not an unconstrained builder dependency refresh.
+The older Hub DAB authentication extra's `<47` cryptography cap is updated to
+`>=50.0.2,<51` in reviewed source, retaining the incompatible-major boundary.
+The rebuilt wheel uses the `+aax.4` revision for that metadata change.
+Both the Hub dependency pin and final publication evidence gate require that
+revision; regression fixtures execute the real metadata producer.
+The builder runs upstream authentication and encryption tests alongside OAuth
+and API documentation tests before exporting the wheel.
+
+The Hub, EDA controller and decision environment retain ansible-core 2.21.7
+on Python 3.12. Ansible-core 2.22 requires Python 3.13 or newer; the separate
+Python 3.15 tooling images can retain their 2.22 pins.
+PR policy checks and publication preflight validate direct runtime pins for
+Python 3.12 before the expensive native builds.
+
+The native overlay also rebuilds signed AlmaLinux 9.9 security sources for Git,
+OpenSSH, nginx, PostgreSQL, json-glib, glib-networking and libfontenc.
+The inherited CentOS Stream packages remained vulnerable after a refreshed OS
+upgrade. These backports retain vendor build checks and source signatures,
+use newer AAX releases and upgrade only already-installed subpackages.
+Git, nginx, OpenSSH and PostgreSQL use the same bounded LTO worker pool as other
+affected recursive linkers, avoiding invalid GNU Make jobserver descriptors
+without disabling LTO.
+The libfontenc recipe drops the obsolete `xorg-x11-font-utils` build dependency
+only after verifying its explicit `--with-fontrootdir` option. That option
+bypasses the unavailable `fontutil.pc` lookup and preserves the vendor
+`/usr/share/X11/fonts/encodings` path; the signed security patch is unchanged.
 
 ### AWX worker protocol diagnostics
 

@@ -3,7 +3,7 @@ set -euo pipefail
 source="${1:?A Galaxy source directory is required}"
 patches="${2:?A patch directory is required}"
 version="${3:?An exact verified DAB version is required}"
-if [[ ! "$version" =~ ^[0-9][0-9A-Za-z.]*\+aax\.3$ ]]; then
+if [[ ! "$version" =~ ^[0-9][0-9A-Za-z.]*\+aax\.4$ ]]; then
     echo "An exact verified DAB version with the current source patch is required" >&2
     exit 1
 fi

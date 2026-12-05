@@ -11,6 +11,7 @@ import subprocess
 import runpy
 import sys
 import tarfile
+import time
 import zipfile
 
 import pytest
@@ -374,7 +375,7 @@ def test_hub_patch_selection_checks_before_applying(tmp_path: Path, layout: str)
     log = tmp_path / "git.log"
     result = subprocess.run(
         ["bash", str(ROOT / "images/hub-security/patch-galaxy.sh"),
-         str(tmp_path), str(ROOT / "images/hub-security"), "2026.10.23.0.dev3+aax.3"],
+         str(tmp_path), str(ROOT / "images/hub-security"), "2026.10.23.0.dev3+aax.4"],
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
              "GIT_LOG": str(log), "PATCH_LOG": str(tmp_path / "patch.log")},
         capture_output=True, text=True, timeout=10,
@@ -391,7 +392,7 @@ def test_hub_patch_selection_checks_before_applying(tmp_path: Path, layout: str)
         f"-C {tmp_path} apply -",
     ]
     expected = (ROOT / "images/hub-security" / patch).read_text().replace(
-        "@AAX_DAB_VERSION@", "2026.10.23.0.dev3+aax.3",
+        "@AAX_DAB_VERSION@", "2026.10.23.0.dev3+aax.4",
     )
     assert (tmp_path / "patch.log").read_text() == expected * 2
 
@@ -411,10 +412,40 @@ def test_galaxy_metadata_requires_current_maintained_dab(patch_name: str) -> Non
     assert re.search(r'^\+.*version.*\+aax\.3', patch, re.MULTILINE)
 
 
-@pytest.mark.parametrize("version", ["2026.10.9.0.dev104+aax.3", "2026.10.23.0.dev3+aax.3"])
+def produced_dab_version(path: Path) -> str:
+    site_packages = path / "site-packages"
+    distribution = site_packages / "django_ansible_base-1.2.3.dist-info"
+    distribution.mkdir(parents=True)
+    (distribution / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: django-ansible-base\nVersion: 1.2.3+upstream\n"
+    )
+    (distribution / "direct_url.json").write_text(
+        json.dumps({"vcs_info": {"commit_id": "c" * 40}})
+    )
+    commands = [
+        token for token in shlex.split(
+            (ROOT / "scripts/patch-bundle-image.sh").read_text(), comments=True,
+        )
+        if token.startswith("import importlib.metadata ")
+    ]
+    assert len(commands) == 1
+    produced = subprocess.run(
+        [sys.executable, "-c", commands[0]],
+        env={**os.environ, "PYTHONPATH": str(site_packages)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert produced.returncode == 0, produced.stderr
+    revision, version = produced.stdout.split()
+    assert revision == "c" * 40
+    return version
+
+
+@pytest.mark.parametrize("version", [None, "2026.10.23.0.dev3+aax.4"])
 def test_hub_patch_preserves_current_upstream_security_constraints(
-    tmp_path: Path, version: str,
+    tmp_path: Path, version: str | None,
 ) -> None:
+    if version is None:
+        version = produced_dab_version(tmp_path)
     project = tmp_path / "pyproject.toml"
     project.write_text(
         '[project]\nname = "galaxy-ng"\nversion = "4.13.0dev"\n'
@@ -439,7 +470,8 @@ def test_hub_patch_preserves_current_upstream_security_constraints(
 
 
 @pytest.mark.parametrize("version", ["", "2026.10.23.0.dev3", "2026.10.23.0.dev3+aax.2",
-                                   "2026.10.23.0.dev3+aax.3/unsafe"])
+                                   "2026.10.23.0.dev3+aax.3",
+                                   "2026.10.23.0.dev3+aax.4/unsafe"])
 def test_hub_patch_rejects_unverified_dab_version(tmp_path: Path, version: str) -> None:
     project = tmp_path / "pyproject.toml"
     project.write_text("unchanged")
@@ -451,6 +483,36 @@ def test_hub_patch_rejects_unverified_dab_version(tmp_path: Path, version: str) 
     assert result.returncode != 0
     assert "verified DAB version" in result.stderr
     assert project.read_text() == "unchanged"
+
+
+@pytest.mark.parametrize(("requirement", "blocked"), [
+    ("pip==26.3", True),
+    ("PIP @ https://example.invalid/pip.whl", True),
+    ("pip-api==1.0", False),
+])
+def test_runtime_preflight_protects_patched_pip(
+    tmp_path: Path, requirement: str, blocked: bool,
+) -> None:
+    requirements = tmp_path / "images/runtime-security"
+    requirements.mkdir(parents=True)
+    (requirements / "requirements-test.txt").write_text(requirement + "\n")
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    python = binaries / "python3.12"
+    python.write_text('#!/bin/sh\ntouch "$PYTHON_CALLED"\n')
+    python.chmod(0o755)
+    called = tmp_path / "python-called"
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/check-runtime-python-requirements.sh")],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{binaries}:{os.environ['PATH']}",
+             "PYTHON_CALLED": str(called)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == (1 if blocked else 0), result.stderr
+    assert called.exists() == (not blocked)
+    if blocked:
+        assert "shared patched pip wheel" in result.stderr
 
 
 @pytest.mark.parametrize("version", ["2026.9.17.0.dev74+aax.1", "2026.10.9.0.dev104+aax.1"])
@@ -540,10 +602,11 @@ def bundle_evidence(path: Path) -> dict[str, str]:
                         {"tool": {"driver": {"name": "scanner"}}, "results": []},
                     ]})
                 )
+    dab_version = produced_dab_version(path)
     for name in ("awx", "galaxy-ng", "eda-controller"):
         (reports / f"{name}-dab-source.json").write_text(json.dumps({
             "service": name, "repository": "https://github.com/ansible/django-ansible-base",
-            "revision": "c" * 40, "version": "1.2.3+aax.3",
+            "revision": "c" * 40, "version": dab_version,
         }))
     (reports / "sources.json").write_text(json.dumps({
         "aax_revision": env["GITHUB_SHA"], "image_tag": env["IMAGE_TAG"],
@@ -610,7 +673,8 @@ def test_publisher_never_skips_fresh_images(
     }
     result = subprocess.run(
         ["bash", "-c", script("Tag and push bundle")],
-        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=10,
+        # This includes all image receipts and signed native sources, not just registry mocks.
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
     )
     commands = log.read_text().splitlines() if log.exists() else []
     pushes = [command for command in commands if command.startswith("buildx imagetools create ")]
@@ -783,7 +847,7 @@ def test_publication_verifies_same_trivy_identities_as_scan_gate(
     "empty-sarif", "mismatched-trivy", "mismatched-grype", "missing-gate",
     "mismatched-runtime", "missing-runtime", "missing-range-debug", "fixable-vulnerability",
     "empty-native", "substituted-source-rpm",
-    "empty-sbom", "missing-dab-provenance", "mutable-dab-provenance",
+    "empty-sbom", "missing-dab-provenance", "mutable-dab-provenance", "stale-dab-patch",
     "missing-controller-result", "missing-recovery-marker", "wrong-controller-git",
     "missing-log-watermark", "stale-controller-log",
 ])
@@ -829,10 +893,13 @@ def test_incomplete_or_substituted_evidence_blocks_all_registry_writes(
         (tmp_path / "bundle-reports/awx.cdx.json").write_text(json.dumps({
             "bomFormat": "CycloneDX", "components": [],
         }))
-    elif damage == "mutable-dab-provenance":
+    elif damage in ("mutable-dab-provenance", "stale-dab-patch"):
         source = tmp_path / "bundle-reports/awx-dab-source.json"
         data = json.loads(source.read_text())
-        data["revision"] = "devel"
+        if damage == "mutable-dab-provenance":
+            data["revision"] = "devel"
+        else:
+            data["version"] = "1.2.3+aax.3"
         source.write_text(json.dumps(data))
     elif damage == "substituted-source-rpm":
         sources = tmp_path / "images/rpm-security/sources.json"
@@ -892,6 +959,49 @@ def test_native_output_recipe_preserves_original_signed_source_rpms() -> None:
     assert '--build-arg GO_IMAGE=aax/go-security:devel' in native
     assert "type=local" not in native
     assert "--output" not in native
+
+
+@pytest.mark.parametrize("exit_code", [0, 42])
+def test_native_build_streams_output_before_completion(tmp_path: Path, exit_code: int) -> None:
+    native = (ROOT / "scripts/build-rpm-security.sh").read_text()
+    function = native.split("build_logged() {", 1)[1].split("# Export artifacts", 1)[0]
+    docker = tmp_path / "docker"
+    release = tmp_path / "release"
+    docker.write_text(
+        '#!/bin/bash\n'
+        'echo "compiler output"\n'
+        'echo "test output" >&2\n'
+        'while [[ ! -f "$RELEASE" ]]; do sleep 0.05; done\n'
+        'exit "$BUILD_EXIT"\n'
+    )
+    docker.chmod(0o755)
+    log = tmp_path / "build.log"
+    console = tmp_path / "console.log"
+    with console.open("w") as stream:
+        process = subprocess.Popen(
+            ["bash", "-c", 'set -euo pipefail\nbuild_logged() {' + function
+             + '\nbuild_logged "$BUILD_LOG"\n'],
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                 "RELEASE": str(release), "BUILD_EXIT": str(exit_code), "BUILD_LOG": str(log)},
+            stdout=stream, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while "test output" not in console.read_text() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert process.poll() is None
+            assert "compiler output" in console.read_text()
+            assert "test output" in console.read_text()
+            assert log.read_text() == "compiler output\ntest output\n"
+        finally:
+            release.touch()
+            process.wait(timeout=10)
+    assert process.returncode == exit_code
+    if exit_code:
+        assert "failed after" in console.read_text()
+        assert "(exit 42)" in console.read_text()
+    else:
+        assert "Completed RPM security stage in" in console.read_text()
 
 
 def test_native_package_failure_retains_compiler_identity_and_build_logs(tmp_path: Path) -> None:
@@ -1291,19 +1401,28 @@ def test_nested_runtime_receipt_requires_https_and_real_range_debug_marker(
         'echo "$*" >> "$DOCKER_LOG"\n'
         'case "$*" in\n'
         '  *"python3.12 -c"*) [[ "$HTTPS_FAILS" != true ]] || exit 1 ;;\n'
-        '  *"--rulebook /dev/stdin"*)\n'
-        '    if [[ "$MARKER" == true ]]; then echo AAX_DECISION_SECURITY_SMOKE_PASSED;\n'
-        '    else echo "No range events processed"; fi ;;\n'
+        '  *"exec ansible-rulebook --rulebook"*) bash -ec "${@: -1}" ;;\n'
         '  "exec -i aax-eda-podman-test podman load") cat >/dev/null ;;\n'
         'esac\n'
     )
     docker.chmod(0o755)
+    rulebook = tmp_path / "ansible-rulebook"
+    rulebook.write_text(
+        '#!/bin/bash\nset -eu\n'
+        '[[ "$1" == --rulebook && -f "$2" ]]\n'
+        'cmp "$2" "$EXPECTED_RULEBOOK"\n'
+        'rm "$2"\n'
+        'if [[ "$MARKER" == true ]]; then echo AAX_DECISION_SECURITY_SMOKE_PASSED;\n'
+        'else echo "No range events processed"; fi\n'
+    )
+    rulebook.chmod(0o755)
     log = tmp_path / "docker.log"
     result = subprocess.run(
         ["bash", "-c", script("Verify nested Podman execution and outbound HTTPS")],
         cwd=tmp_path, env={**env, "PATH": f"{tmp_path}:{os.environ['PATH']}",
                           "DOCKER_LOG": str(log), "HTTPS_FAILS": str(https_fails).lower(),
-                          "MARKER": str(marker).lower()},
+                          "MARKER": str(marker).lower(), "TMPDIR": str(tmp_path),
+                          "EXPECTED_RULEBOOK": str(ROOT / "tests/fixtures/eda-smoke.yml")},
         capture_output=True, text=True, timeout=30,
     )
     success = not https_fails and marker
@@ -1314,7 +1433,7 @@ def test_nested_runtime_receipt_requires_https_and_real_range_debug_marker(
     assert "docker system" not in commands
     assert "localhost/eda-decision-environment:devel python3.12 -c" in commands
     if success:
-        assert "--rulebook /dev/stdin --shutdown-delay 1" in commands
+        assert 'exec ansible-rulebook --rulebook "$rulebook" --shutdown-delay 1' in commands
         recorded = json.loads(receipt.read_text())
         assert recorded["podman"]["name"] == "eda-podman"
         assert recorded["decision"]["name"] == "eda-decision-environment"
@@ -1421,7 +1540,7 @@ def test_runtime_security_updates_precede_exact_image_scans(tmp_path: Path) -> N
     docker = tmp_path / "docker"
     docker.write_text(
         '#!/bin/bash\nprintf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
-        'if [[ "$1" == run ]]; then printf "%040d 2026.10.21.1.dev2+aax.3\\n" 1; fi\n'
+        'if [[ "$1" == run ]]; then printf "%040d 2026.10.21.1.dev2+aax.4\\n" 1; fi\n'
     )
     docker.chmod(0o755)
     (tmp_path / "scripts").symlink_to(ROOT / "scripts", target_is_directory=True)
@@ -1459,7 +1578,7 @@ def test_runtime_security_updates_precede_exact_image_scans(tmp_path: Path) -> N
             command for command in commands if f"-t aax/dab-security:{name} " in command
         )
         assert "DAB_REVISION=" + "0" * 39 + "1" in source_build
-        assert "DAB_VERSION=2026.10.21.1.dev2+aax.3" in source_build
+        assert "DAB_VERSION=2026.10.21.1.dev2+aax.4" in source_build
         assert any(f"DAB_IMAGE=aax/dab-security:{name}" in command for command in commands)
         evidence = json.loads((tmp_path / f"bundle-reports/{name}-dab-source.json").read_text())
         assert evidence["revision"] == "0" * 39 + "1"
@@ -1564,6 +1683,100 @@ def test_rpm_installer_only_upgrades_existing_packages_and_checks_result(
         assert "upgrade failed" in result.stderr
     else:
         assert "expected 0:2-1.x86_64, found 0:3-1.x86_64" in result.stderr
+
+
+@pytest.mark.parametrize("package", [
+    "git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux", "gzip",
+])
+def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
+    tmp_path: Path, package: str,
+) -> None:
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    commands = {
+        "cat": '#!/bin/sh\nprintf "%s\\n" "$PACKAGE"\n',
+        "rpmbuild": '#!/bin/sh\nprintf "%s\\n" "$@" > "$RPM_ARGS"\n',
+        "tee": '#!/bin/sh\n/bin/cat >/dev/null\n',
+        "find": '#!/bin/sh\nprintf "built.rpm\\n"\n',
+    }
+    for name, content in commands.items():
+        executable = binary / name
+        executable.write_text(content)
+        executable.chmod(0o755)
+    args = tmp_path / "rpm-args"
+    result = subprocess.run(
+        ["bash", str(ROOT / "images/rpm-security/build.sh")],
+        env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}",
+             "PACKAGE": package, "RPM_ARGS": str(args)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    arguments = args.read_text().splitlines()
+    assert ("_smp_mflags -j1" in arguments) == (
+        package in ("git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux")
+    )
+    assert ("_lto_cflags -flto=2 -ffat-lto-objects" in arguments) == (
+        package in ("git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux")
+    )
+
+
+@pytest.mark.parametrize(("package", "spec_text", "success"), [
+    ("git", "Name: git\nRelease: 1%{?dist}\n", True),
+    ("openssh", "%global openssh_rel 17\nName: openssh\nRelease: 17\n"
+                "%package -n pam_ssh_agent_auth\nRelease: 10.%{openssh_rel}\n", True),
+    ("openssh", "%global openssh_rel 17\nName: openssh\nRelease: 17\n", False),
+])
+def test_native_source_release_preserves_openssh_subpackage(
+    tmp_path: Path, package: str, spec_text: str, success: bool,
+) -> None:
+    prepare = (ROOT / "images/rpm-security/prepare.sh").read_text()
+    release_update = prepare.split('if [[ "$package" == openssh ]]; then\n', 1)[1]
+    release_update = 'if [[ "$package" == openssh ]]; then\n' + release_update.split(
+        'if grep -q \'^Vendor:\' "$spec"; then\n', 1
+    )[0]
+    spec = tmp_path / "source.spec"
+    spec.write_text(spec_text)
+    result = subprocess.run(
+        ["bash", "-ec", release_update],
+        env={**os.environ, "package": package, "spec": str(spec), "release": "18.el9.aax.1"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) == success
+    if success:
+        updated = spec.read_text()
+        assert "Release: 18.el9.aax.1\n" in updated
+        if package == "openssh":
+            assert "%global openssh_rel 18\n" in updated
+            assert "Release: 10.%{openssh_rel}\n" in updated
+
+
+@pytest.mark.parametrize(("configure", "success"), [
+    ("%configure --disable-static --with-fontrootdir=%{_x11fontdir}", True),
+    ("%configure --disable-static", False),
+])
+def test_native_libfontenc_obsolete_build_dependency_requires_explicit_font_root(
+    tmp_path: Path, configure: str, success: bool,
+) -> None:
+    prepare = (ROOT / "images/rpm-security/prepare.sh").read_text()
+    adaptation = 'if [[ "$package" == libfontenc ]]; then\n' + prepare.split(
+        'if [[ "$package" == libfontenc ]]; then\n', 1
+    )[1].split('if [[ "$package" == python3.12-setuptools ]]; then\n', 1)[0]
+    spec = tmp_path / "libfontenc.spec"
+    spec.write_text(
+        "BuildRequires: xorg-x11-font-utils\nBuildRequires: zlib-devel\n"
+        "Patch0: libfontenc-CVE-2026-109908.patch\n" + configure + "\n"
+    )
+    result = subprocess.run(
+        ["bash", "-ec", adaptation],
+        env={**os.environ, "package": "libfontenc", "spec": str(spec)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) == success, result.stderr
+    updated = spec.read_text()
+    assert ("BuildRequires: xorg-x11-font-utils\n" not in updated) == success
+    assert "BuildRequires: zlib-devel\n" in updated
+    assert "Patch0: libfontenc-CVE-2026-109908.patch\n" in updated
+    assert configure + "\n" in updated
 
 
 def test_native_brotli_source_includes_decoder_security_backport() -> None:

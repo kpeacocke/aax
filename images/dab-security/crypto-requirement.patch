@@ -1,0 +1,11 @@
+diff --git a/requirements/requirements_authentication.in b/requirements/requirements_authentication.in
+--- a/requirements/requirements_authentication.in
++++ b/requirements/requirements_authentication.in
+@@ -1,6 +1,6 @@
+ social-auth-app-django==5.4.1
+ social-auth-core>=5.1.1,<6  # social-auth-app-django 5.4.1 is incompatible with 6.x
+ tabulate
+-cryptography<47  # Avoid unreviewed major-version jumps; bump deliberately in its own change
++cryptography>=50.0.2,<51  # Keep the reviewed Python Fernet API used by authentication.
+ 
+ # These should eventually be split out when the authentications move into their own repo
