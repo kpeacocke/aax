@@ -1474,7 +1474,7 @@ def test_runtime_security_updates_precede_exact_image_scans(tmp_path: Path) -> N
     docker = tmp_path / "docker"
     docker.write_text(
         '#!/bin/bash\nprintf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
-        'if [[ "$1" == run ]]; then printf "%040d 2026.10.21.1.dev2+aax.3\\n" 1; fi\n'
+        'if [[ "$1" == run ]]; then printf "%040d 2026.10.21.1.dev2+aax.4\\n" 1; fi\n'
     )
     docker.chmod(0o755)
     (tmp_path / "scripts").symlink_to(ROOT / "scripts", target_is_directory=True)
@@ -1512,7 +1512,7 @@ def test_runtime_security_updates_precede_exact_image_scans(tmp_path: Path) -> N
             command for command in commands if f"-t aax/dab-security:{name} " in command
         )
         assert "DAB_REVISION=" + "0" * 39 + "1" in source_build
-        assert "DAB_VERSION=2026.10.21.1.dev2+aax.3" in source_build
+        assert "DAB_VERSION=2026.10.21.1.dev2+aax.4" in source_build
         assert any(f"DAB_IMAGE=aax/dab-security:{name}" in command for command in commands)
         evidence = json.loads((tmp_path / f"bundle-reports/{name}-dab-source.json").read_text())
         assert evidence["revision"] == "0" * 39 + "1"

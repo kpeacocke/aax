@@ -197,8 +197,11 @@ SDK/instrumentation releases 1.45.2/0.66b2 used by the patched runtime.
 Cryptography 51 changes Fernet subclass construction, and OpenTelemetry 1.46
 removes the legacy logging handler used by the pinned sources. Upgrades require
 source compatibility work, not an unconstrained builder dependency refresh.
-The builder runs upstream encryption tests alongside OAuth and API documentation
-tests so encryption compatibility is checked before exporting the wheel.
+The older Hub DAB authentication extra's `<47` cryptography cap is updated to
+`>=50.0.2,<51` in reviewed source, retaining the incompatible-major boundary.
+The rebuilt wheel uses the `+aax.4` revision for that metadata change.
+The builder runs upstream authentication and encryption tests alongside OAuth
+and API documentation tests before exporting the wheel.
 
 The decision environment retains ansible-core 2.21.7 on Python 3.12.
 Ansible-core 2.22 requires Python 3.13 or newer; the separate Python 3.15
