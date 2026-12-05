@@ -176,6 +176,10 @@ jobs:
     timeout-minutes: 240
     steps:
       - *checkout
+      - name: Set up Python for runtime requirement validation
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - *buildx
       - *login
       - name: Download retained build inputs
@@ -188,6 +192,7 @@ jobs:
           set -euo pipefail
           mkdir -p bundle-reports/rpm-security/logs
           exec > >(tee bundle-reports/rpm-security/logs/native-tools.log) 2>&1
+          bash scripts/check-runtime-python-requirements.sh
           bash scripts/bundle-candidate.sh pull awx-ee raw
           runtime_user="$(docker image inspect --format '{{.Config.User}}' awx-ee:devel)"
           docker build -f images/runtime-security/OS.Dockerfile \

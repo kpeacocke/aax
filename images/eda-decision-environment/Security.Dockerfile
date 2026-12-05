@@ -26,5 +26,6 @@ RUN java -version && \
     python3.12 -c 'from drools.ruleset import _make_jpy_instance; assert _make_jpy_instance()' && \
     python3.12 -m pip install --no-cache-dir --user --force-reinstall /tmp/aax-pip-wheels/*.whl && \
     python3.12 -m pip install --no-cache-dir --user --upgrade -r /tmp/aax-decision-requirements.txt && \
+    python3.12 -c 'import importlib.util; from pip._vendor import msgpack; assert msgpack.__version__ == "1.2.4"; assert importlib.util.find_spec("pip._vendor.pkg_resources") is None' && \
     python3.12 -m pip check && python3.12 -m pip cache purge && \
     rm /tmp/aax-pip-wheels/*.whl /tmp/aax-decision-requirements.txt

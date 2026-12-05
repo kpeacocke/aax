@@ -375,7 +375,7 @@ def test_hub_patch_selection_checks_before_applying(tmp_path: Path, layout: str)
     log = tmp_path / "git.log"
     result = subprocess.run(
         ["bash", str(ROOT / "images/hub-security/patch-galaxy.sh"),
-         str(tmp_path), str(ROOT / "images/hub-security"), "2026.10.23.0.dev3+aax.3"],
+         str(tmp_path), str(ROOT / "images/hub-security"), "2026.10.23.0.dev3+aax.4"],
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
              "GIT_LOG": str(log), "PATCH_LOG": str(tmp_path / "patch.log")},
         capture_output=True, text=True, timeout=10,
@@ -392,7 +392,7 @@ def test_hub_patch_selection_checks_before_applying(tmp_path: Path, layout: str)
         f"-C {tmp_path} apply -",
     ]
     expected = (ROOT / "images/hub-security" / patch).read_text().replace(
-        "@AAX_DAB_VERSION@", "2026.10.23.0.dev3+aax.3",
+        "@AAX_DAB_VERSION@", "2026.10.23.0.dev3+aax.4",
     )
     assert (tmp_path / "patch.log").read_text() == expected * 2
 
@@ -412,10 +412,40 @@ def test_galaxy_metadata_requires_current_maintained_dab(patch_name: str) -> Non
     assert re.search(r'^\+.*version.*\+aax\.3', patch, re.MULTILINE)
 
 
-@pytest.mark.parametrize("version", ["2026.10.9.0.dev104+aax.3", "2026.10.23.0.dev3+aax.3"])
+def produced_dab_version(path: Path) -> str:
+    site_packages = path / "site-packages"
+    distribution = site_packages / "django_ansible_base-1.2.3.dist-info"
+    distribution.mkdir(parents=True)
+    (distribution / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: django-ansible-base\nVersion: 1.2.3+upstream\n"
+    )
+    (distribution / "direct_url.json").write_text(
+        json.dumps({"vcs_info": {"commit_id": "c" * 40}})
+    )
+    commands = [
+        token for token in shlex.split(
+            (ROOT / "scripts/patch-bundle-image.sh").read_text(), comments=True,
+        )
+        if token.startswith("import importlib.metadata ")
+    ]
+    assert len(commands) == 1
+    produced = subprocess.run(
+        [sys.executable, "-c", commands[0]],
+        env={**os.environ, "PYTHONPATH": str(site_packages)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert produced.returncode == 0, produced.stderr
+    revision, version = produced.stdout.split()
+    assert revision == "c" * 40
+    return version
+
+
+@pytest.mark.parametrize("version", [None, "2026.10.23.0.dev3+aax.4"])
 def test_hub_patch_preserves_current_upstream_security_constraints(
-    tmp_path: Path, version: str,
+    tmp_path: Path, version: str | None,
 ) -> None:
+    if version is None:
+        version = produced_dab_version(tmp_path)
     project = tmp_path / "pyproject.toml"
     project.write_text(
         '[project]\nname = "galaxy-ng"\nversion = "4.13.0dev"\n'
@@ -440,7 +470,8 @@ def test_hub_patch_preserves_current_upstream_security_constraints(
 
 
 @pytest.mark.parametrize("version", ["", "2026.10.23.0.dev3", "2026.10.23.0.dev3+aax.2",
-                                   "2026.10.23.0.dev3+aax.3/unsafe"])
+                                   "2026.10.23.0.dev3+aax.3",
+                                   "2026.10.23.0.dev3+aax.4/unsafe"])
 def test_hub_patch_rejects_unverified_dab_version(tmp_path: Path, version: str) -> None:
     project = tmp_path / "pyproject.toml"
     project.write_text("unchanged")
@@ -452,6 +483,36 @@ def test_hub_patch_rejects_unverified_dab_version(tmp_path: Path, version: str) 
     assert result.returncode != 0
     assert "verified DAB version" in result.stderr
     assert project.read_text() == "unchanged"
+
+
+@pytest.mark.parametrize(("requirement", "blocked"), [
+    ("pip==26.3", True),
+    ("PIP @ https://example.invalid/pip.whl", True),
+    ("pip-api==1.0", False),
+])
+def test_runtime_preflight_protects_patched_pip(
+    tmp_path: Path, requirement: str, blocked: bool,
+) -> None:
+    requirements = tmp_path / "images/runtime-security"
+    requirements.mkdir(parents=True)
+    (requirements / "requirements-test.txt").write_text(requirement + "\n")
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    python = binaries / "python3.12"
+    python.write_text('#!/bin/sh\ntouch "$PYTHON_CALLED"\n')
+    python.chmod(0o755)
+    called = tmp_path / "python-called"
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/check-runtime-python-requirements.sh")],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{binaries}:{os.environ['PATH']}",
+             "PYTHON_CALLED": str(called)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == (1 if blocked else 0), result.stderr
+    assert called.exists() == (not blocked)
+    if blocked:
+        assert "shared patched pip wheel" in result.stderr
 
 
 @pytest.mark.parametrize("version", ["2026.9.17.0.dev74+aax.1", "2026.10.9.0.dev104+aax.1"])
@@ -541,10 +602,11 @@ def bundle_evidence(path: Path) -> dict[str, str]:
                         {"tool": {"driver": {"name": "scanner"}}, "results": []},
                     ]})
                 )
+    dab_version = produced_dab_version(path)
     for name in ("awx", "galaxy-ng", "eda-controller"):
         (reports / f"{name}-dab-source.json").write_text(json.dumps({
             "service": name, "repository": "https://github.com/ansible/django-ansible-base",
-            "revision": "c" * 40, "version": "1.2.3+aax.3",
+            "revision": "c" * 40, "version": dab_version,
         }))
     (reports / "sources.json").write_text(json.dumps({
         "aax_revision": env["GITHUB_SHA"], "image_tag": env["IMAGE_TAG"],
@@ -611,7 +673,8 @@ def test_publisher_never_skips_fresh_images(
     }
     result = subprocess.run(
         ["bash", "-c", script("Tag and push bundle")],
-        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=10,
+        # This includes all image receipts and signed native sources, not just registry mocks.
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
     )
     commands = log.read_text().splitlines() if log.exists() else []
     pushes = [command for command in commands if command.startswith("buildx imagetools create ")]
@@ -784,7 +847,7 @@ def test_publication_verifies_same_trivy_identities_as_scan_gate(
     "empty-sarif", "mismatched-trivy", "mismatched-grype", "missing-gate",
     "mismatched-runtime", "missing-runtime", "missing-range-debug", "fixable-vulnerability",
     "empty-native", "substituted-source-rpm",
-    "empty-sbom", "missing-dab-provenance", "mutable-dab-provenance",
+    "empty-sbom", "missing-dab-provenance", "mutable-dab-provenance", "stale-dab-patch",
     "missing-controller-result", "missing-recovery-marker", "wrong-controller-git",
     "missing-log-watermark", "stale-controller-log",
 ])
@@ -830,10 +893,13 @@ def test_incomplete_or_substituted_evidence_blocks_all_registry_writes(
         (tmp_path / "bundle-reports/awx.cdx.json").write_text(json.dumps({
             "bomFormat": "CycloneDX", "components": [],
         }))
-    elif damage == "mutable-dab-provenance":
+    elif damage in ("mutable-dab-provenance", "stale-dab-patch"):
         source = tmp_path / "bundle-reports/awx-dab-source.json"
         data = json.loads(source.read_text())
-        data["revision"] = "devel"
+        if damage == "mutable-dab-provenance":
+            data["revision"] = "devel"
+        else:
+            data["version"] = "1.2.3+aax.3"
         source.write_text(json.dumps(data))
     elif damage == "substituted-source-rpm":
         sources = tmp_path / "images/rpm-security/sources.json"

@@ -104,6 +104,10 @@ The runtime patch stage force-installs the wheel supplied by the maintained
 pip build, even if an inherited image reports the same package version. Version
 equality alone cannot prove that a downstream wheel contains the current
 vendored security fixes.
+The importlib-only wheel is built from pinned pip 26.3 source as `26.3+aax.3`.
+Runtime manifests must not pin upstream pip and replace that wheel. Preflight
+rejects those pins, and post-install checks verify the deprecated backend is
+still absent after resolving runtime requirements.
 
 Hub's exact DAB dependency is rendered from the same retained upstream version
 used to build its tested source-patched wheel, not a hardcoded development
@@ -200,12 +204,16 @@ source compatibility work, not an unconstrained builder dependency refresh.
 The older Hub DAB authentication extra's `<47` cryptography cap is updated to
 `>=50.0.2,<51` in reviewed source, retaining the incompatible-major boundary.
 The rebuilt wheel uses the `+aax.4` revision for that metadata change.
+Both the Hub dependency pin and final publication evidence gate require that
+revision; regression fixtures execute the real metadata producer.
 The builder runs upstream authentication and encryption tests alongside OAuth
 and API documentation tests before exporting the wheel.
 
-The decision environment retains ansible-core 2.21.7 on Python 3.12.
-Ansible-core 2.22 requires Python 3.13 or newer; the separate Python 3.15
-runtimes can retain their 2.22 pins.
+The Hub, EDA controller and decision environment retain ansible-core 2.21.7
+on Python 3.12. Ansible-core 2.22 requires Python 3.13 or newer; the separate
+Python 3.15 tooling images can retain their 2.22 pins.
+PR policy checks and publication preflight validate direct runtime pins for
+Python 3.12 before the expensive native builds.
 
 ### AWX worker protocol diagnostics
 

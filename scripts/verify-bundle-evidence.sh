@@ -32,7 +32,7 @@ for name in awx galaxy-ng eda-controller; do
   jq -e --arg service "$name" '
     .service == $service and .repository == "https://github.com/ansible/django-ansible-base" and
     (.revision | type == "string" and test("^[0-9a-f]{40}$")) and
-    (.version | type == "string" and endswith("+aax.3"))
+    (.version | type == "string" and endswith("+aax.4"))
   ' "bundle-reports/$name-dab-source.json" >/dev/null
 done
 for name in pip-security go-security; do

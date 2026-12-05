@@ -113,6 +113,9 @@ jobs:
       - name: Install test dependencies
         run: pip install pytest pytest-cov
 
+      - name: Validate Python 3.12 runtime requirements
+        run: bash scripts/check-runtime-python-requirements.sh
+
       - name: Run repository policy tests
         run: |
           pip install PyYAML Jinja2 'ansible-core~=2.18.0'
