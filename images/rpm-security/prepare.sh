@@ -26,6 +26,12 @@ if grep -q '^Vendor:' "$spec"; then
 else
     sed -i '/^Release:/a Vendor: AAX' "$spec"
 fi
+if [[ "$package" == libfontenc ]]; then
+    # The explicit font root bypasses fontutil.pc; Stream no longer ships its provider.
+    grep -Fxq '%configure --disable-static --with-fontrootdir=%{_x11fontdir}' "$spec"
+    test "$(grep -c '^BuildRequires: xorg-x11-font-utils$' "$spec")" = 1
+    sed -i '/^BuildRequires: xorg-x11-font-utils$/d' "$spec"
+fi
 if [[ "$package" == python3.12-setuptools ]]; then
     cp /aax/setuptools-unicode.patch /build/rpmbuild/SOURCES/aax-setuptools-unicode.patch
     cp /aax/setuptools_regression.py /build/rpmbuild/SOURCES/aax-setuptools-regression.py

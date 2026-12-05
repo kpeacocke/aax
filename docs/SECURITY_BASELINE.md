@@ -223,6 +223,10 @@ use newer AAX releases and upgrade only already-installed subpackages.
 Git, nginx, OpenSSH and PostgreSQL use the same bounded LTO worker pool as other
 affected recursive linkers, avoiding invalid GNU Make jobserver descriptors
 without disabling LTO.
+The libfontenc recipe drops the obsolete `xorg-x11-font-utils` build dependency
+only after verifying its explicit `--with-fontrootdir` option. That option
+bypasses the unavailable `fontutil.pc` lookup and preserves the vendor
+`/usr/share/X11/fonts/encodings` path; the signed security patch is unchanged.
 
 ### AWX worker protocol diagnostics
 

@@ -1750,6 +1750,35 @@ def test_native_source_release_preserves_openssh_subpackage(
             assert "Release: 10.%{openssh_rel}\n" in updated
 
 
+@pytest.mark.parametrize(("configure", "success"), [
+    ("%configure --disable-static --with-fontrootdir=%{_x11fontdir}", True),
+    ("%configure --disable-static", False),
+])
+def test_native_libfontenc_obsolete_build_dependency_requires_explicit_font_root(
+    tmp_path: Path, configure: str, success: bool,
+) -> None:
+    prepare = (ROOT / "images/rpm-security/prepare.sh").read_text()
+    adaptation = 'if [[ "$package" == libfontenc ]]; then\n' + prepare.split(
+        'if [[ "$package" == libfontenc ]]; then\n', 1
+    )[1].split('if [[ "$package" == python3.12-setuptools ]]; then\n', 1)[0]
+    spec = tmp_path / "libfontenc.spec"
+    spec.write_text(
+        "BuildRequires: xorg-x11-font-utils\nBuildRequires: zlib-devel\n"
+        "Patch0: libfontenc-CVE-2026-109908.patch\n" + configure + "\n"
+    )
+    result = subprocess.run(
+        ["bash", "-ec", adaptation],
+        env={**os.environ, "package": "libfontenc", "spec": str(spec)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) == success, result.stderr
+    updated = spec.read_text()
+    assert ("BuildRequires: xorg-x11-font-utils\n" not in updated) == success
+    assert "BuildRequires: zlib-devel\n" in updated
+    assert "Patch0: libfontenc-CVE-2026-109908.patch\n" in updated
+    assert configure + "\n" in updated
+
+
 def test_native_brotli_source_includes_decoder_security_backport() -> None:
     sources = json.loads((ROOT / "images/rpm-security/sources.json").read_text())
     assert sources["brotli"] == {
