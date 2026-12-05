@@ -128,13 +128,14 @@ def test_decision_environment_receives_runtime_security_patches() -> None:
     assert patch < execution
     assert "docker build -f images/eda-decision-environment/Security.Dockerfile" in patch_script
     assert 'docker tag "$name:patched" "$name:devel"' in patch_script
-    assert "--rulebook /dev/stdin --shutdown-delay 1 < tests/fixtures/eda-smoke.yml" in workflow
+    assert 'cat > "$rulebook"; exec ansible-rulebook --rulebook "$rulebook"' in workflow
+    assert "< tests/fixtures/eda-smoke.yml" in workflow
     assert "grep -Fq AAX_DECISION_SECURITY_SMOKE_PASSED bundle-reports/eda-rulebook-smoke.log" in workflow
 
 
 def test_rulebook_jvm_uses_verified_patched_upstream_runtime() -> None:
     dockerfile = (ROOT / "images/drools-runtime/Dockerfile").read_text()
-    assert "temurin17-binaries/releases/download/jdk-17.0.21%2B9/" in dockerfile
+    assert "temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/" in dockerfile
     checksums = re.findall(r"checksum=([0-9a-f]{64})", dockerfile)
     assert len(checksums) == len(set(checksums)) == 2
     assert "amd64) arch=x64;" in dockerfile

@@ -13,12 +13,24 @@ grep -Fq 'digests signatures OK' /build/output/source-signature.txt
 test "$(rpm -qp --queryformat '%{NAME}' /build/source.src.rpm)" = "$package"
 rpm --install --define '_topdir /build/rpmbuild' /build/source.src.rpm
 spec="/build/rpmbuild/SPECS/$package.spec"
-test "$(grep -c '^Release:' "$spec")" = 1
-sed -i -E "s/^Release:.*/Release: $release/" "$spec"
+if [[ "$package" == openssh ]]; then
+    test "$(grep -c '^Release:' "$spec")" = 2
+    test "$(grep -c '^%global openssh_rel 17$' "$spec")" = 1
+    sed -i 's/^%global openssh_rel 17$/%global openssh_rel 18/' "$spec"
+else
+    test "$(grep -c '^Release:' "$spec")" = 1
+fi
+sed -i -E "0,/^Release:/s/^Release:.*/Release: $release/" "$spec"
 if grep -q '^Vendor:' "$spec"; then
     sed -i -E 's/^Vendor:.*/Vendor: AAX/' "$spec"
 else
     sed -i '/^Release:/a Vendor: AAX' "$spec"
+fi
+if [[ "$package" == libfontenc ]]; then
+    # The explicit font root bypasses fontutil.pc; Stream no longer ships its provider.
+    grep -Fxq '%configure --disable-static --with-fontrootdir=%{_x11fontdir}' "$spec"
+    test "$(grep -c '^BuildRequires: xorg-x11-font-utils$' "$spec")" = 1
+    sed -i '/^BuildRequires: xorg-x11-font-utils$/d' "$spec"
 fi
 if [[ "$package" == python3.12-setuptools ]]; then
     cp /aax/setuptools-unicode.patch /build/rpmbuild/SOURCES/aax-setuptools-unicode.patch
