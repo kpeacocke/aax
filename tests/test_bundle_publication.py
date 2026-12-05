@@ -1685,7 +1685,9 @@ def test_rpm_installer_only_upgrades_existing_packages_and_checks_result(
         assert "expected 0:2-1.x86_64, found 0:3-1.x86_64" in result.stderr
 
 
-@pytest.mark.parametrize("package", ["icu", "sqlite", "util-linux", "gzip"])
+@pytest.mark.parametrize("package", [
+    "git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux", "gzip",
+])
 def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
     tmp_path: Path, package: str,
 ) -> None:
@@ -1710,10 +1712,42 @@ def test_native_rpm_build_bounds_linker_jobs_for_recursive_linkers(
     )
     assert result.returncode == 0, result.stderr
     arguments = args.read_text().splitlines()
-    assert ("_smp_mflags -j1" in arguments) == (package in ("icu", "sqlite", "util-linux"))
-    assert ("_lto_cflags -flto=2 -ffat-lto-objects" in arguments) == (
-        package in ("icu", "sqlite", "util-linux")
+    assert ("_smp_mflags -j1" in arguments) == (
+        package in ("git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux")
     )
+    assert ("_lto_cflags -flto=2 -ffat-lto-objects" in arguments) == (
+        package in ("git", "icu", "nginx", "openssh", "postgresql", "sqlite", "util-linux")
+    )
+
+
+@pytest.mark.parametrize(("package", "spec_text", "success"), [
+    ("git", "Name: git\nRelease: 1%{?dist}\n", True),
+    ("openssh", "%global openssh_rel 17\nName: openssh\nRelease: 17\n"
+                "%package -n pam_ssh_agent_auth\nRelease: 10.%{openssh_rel}\n", True),
+    ("openssh", "%global openssh_rel 17\nName: openssh\nRelease: 17\n", False),
+])
+def test_native_source_release_preserves_openssh_subpackage(
+    tmp_path: Path, package: str, spec_text: str, success: bool,
+) -> None:
+    prepare = (ROOT / "images/rpm-security/prepare.sh").read_text()
+    release_update = prepare.split('if [[ "$package" == openssh ]]; then\n', 1)[1]
+    release_update = 'if [[ "$package" == openssh ]]; then\n' + release_update.split(
+        'if grep -q \'^Vendor:\' "$spec"; then\n', 1
+    )[0]
+    spec = tmp_path / "source.spec"
+    spec.write_text(spec_text)
+    result = subprocess.run(
+        ["bash", "-ec", release_update],
+        env={**os.environ, "package": package, "spec": str(spec), "release": "18.el9.aax.1"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) == success
+    if success:
+        updated = spec.read_text()
+        assert "Release: 18.el9.aax.1\n" in updated
+        if package == "openssh":
+            assert "%global openssh_rel 18\n" in updated
+            assert "Release: 10.%{openssh_rel}\n" in updated
 
 
 def test_native_brotli_source_includes_decoder_security_backport() -> None:

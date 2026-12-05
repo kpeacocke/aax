@@ -215,6 +215,15 @@ Python 3.15 tooling images can retain their 2.22 pins.
 PR policy checks and publication preflight validate direct runtime pins for
 Python 3.12 before the expensive native builds.
 
+The native overlay also rebuilds signed AlmaLinux 9.9 security sources for Git,
+OpenSSH, nginx, PostgreSQL, json-glib, glib-networking and libfontenc.
+The inherited CentOS Stream packages remained vulnerable after a refreshed OS
+upgrade. These backports retain vendor build checks and source signatures,
+use newer AAX releases and upgrade only already-installed subpackages.
+Git, nginx, OpenSSH and PostgreSQL use the same bounded LTO worker pool as other
+affected recursive linkers, avoiding invalid GNU Make jobserver descriptors
+without disabling LTO.
+
 ### AWX worker protocol diagnostics
 
 Receptor combines command stdout and stderr into its result stream. The Compose
