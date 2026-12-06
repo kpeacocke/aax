@@ -228,6 +228,14 @@ only after verifying its explicit `--with-fontrootdir` option. That option
 bypasses the unavailable `fontutil.pc` lookup and preserves the vendor
 `/usr/share/X11/fonts/encodings` path; the signed security patch is unchanged.
 
+The complete native build passed in 184 minutes on one hosted runner, but the
+post-merge main runner exceeded the former 240-minute job deadline with SQLite,
+tar, util-linux and Vim still to finish. Those remaining packages took another
+33 minutes in the passing run. The native build step therefore has a bounded
+330-minute budget inside a 360-minute job, retaining vendor tests and allowing
+30 minutes for archive/upload and cleanup if the build step times out. Archive
+and upload are separately bounded to 10 and 15 minutes and run on failure.
+
 ### AWX worker protocol diagnostics
 
 Receptor combines command stdout and stderr into its result stream. The Compose

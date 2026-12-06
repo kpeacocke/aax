@@ -173,7 +173,9 @@ jobs:
   native-tools:
     needs: build-images
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # Shared-runner variation exceeded four hours despite passing vendor tests.
+    # Reserve the final 30 minutes for evidence and runner cleanup.
+    timeout-minutes: 360
     steps:
       - *checkout
       - name: Set up Python for runtime requirement validation
@@ -188,6 +190,7 @@ jobs:
           pattern: bundle-input-*-${{ github.run_attempt }}
           merge-multiple: true
       - name: Build shared signed source RPMs and FIPS compiler once
+        timeout-minutes: 330
         run: |
           set -euo pipefail
           mkdir -p bundle-reports/rpm-security/logs
@@ -203,11 +206,13 @@ jobs:
           RPM_RETAIN_COMPILER=true bash scripts/build-rpm-security.sh bundle-reports/rpm-security
       - name: Archive native outputs including signed source RPMs and failure logs
         if: always()
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           tar -czf native-rpms.tar.gz -C bundle-reports rpm-security
       - name: Preserve native build artifacts
         if: always()
+        timeout-minutes: 15
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-input-native-${{ github.run_attempt }}
