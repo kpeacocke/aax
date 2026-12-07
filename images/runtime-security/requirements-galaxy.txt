@@ -1,7 +1,7 @@
 # ansible-core 2.22 requires Python 3.13; this runtime uses Python 3.12.
 ansible-core==2.21.7
 certifi==2026.11.20
-cryptography==50.0.2
+cryptography==51.0.1
 msgpack==1.2.4
 pyasn1==0.6.5
 pillow==13.0.0
