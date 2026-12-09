@@ -1,5 +1,5 @@
 ARG BASE_IMAGE=ansible-rulebook:devel
-FROM maven:3.9-eclipse-temurin-26 AS builder
+FROM maven:3.10.0-eclipse-temurin-27 AS builder
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /source
 ARG DROOLS_REVISION=541a88af7e06949dcd574718b593d9dd5681e8ae
