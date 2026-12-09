@@ -94,8 +94,9 @@ and deployed image digests before production use.
 ### Coordinated dependency upgrades
 
 AWX's protobuf 7 upgrade includes `googleapis-common-protos` 1.76.0 and the
-complete pinned OpenTelemetry 1.45.2 / instrumentation 0.66b2 family. Upgrading
+complete pinned OpenTelemetry 1.45.3 / instrumentation 0.66b3 family. Upgrading
 only protobuf leaves the older exporters' exact dependency pins inconsistent.
+Dependabot skips this family; coordinate AWX, DAB, Hub and policy pins in one PR.
 Dependabot groups this family together. The runtime image build requires
 `pip check` and exercises AWX's actual OTLP log handler for both gRPC and HTTP,
 including protobuf serialization, resource attributes and formatted log records.
@@ -197,7 +198,7 @@ Retain 2.3.0 until the DAB models, migrations,
 token and scope tests support a coordinated major upgrade. A green tooling-image
 PR check does not test this application dependency relationship.
 The DAB wheel builder pins cryptography 50.0.2 and the coordinated OpenTelemetry
-SDK/instrumentation releases 1.45.2/0.66b2 used by the patched runtime.
+SDK/instrumentation releases 1.45.3/0.66b3 used by the patched runtime.
 Cryptography 51 changes Fernet subclass construction, and OpenTelemetry 1.46
 removes the legacy logging handler used by the pinned sources. Upgrades require
 source compatibility work, not an unconstrained builder dependency refresh.
