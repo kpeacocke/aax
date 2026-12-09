@@ -59,12 +59,57 @@ updates:
 
   - package-ecosystem: "pip"
     directories:
+      - "/images/runtime-security"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    groups:
+      awx-telemetry:
+        patterns:
+          - "protobuf"
+          - "googleapis-common-protos"
+          - "opentelemetry-*"
+      python-patch-and-minor:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "ansible-core"
+          - "protobuf"
+          - "googleapis-common-protos"
+          - "opentelemetry-*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # These upstream runtime images still use Python 3.12.
+      - dependency-name: "ansible-core"
+        versions:
+          - ">=2.22.0"
+      # Telemetry is coordinated manually with the Hub Dockerfile and DAB.
+      - dependency-name: "opentelemetry-*"
+      - dependency-name: "protobuf"
+      - dependency-name: "googleapis-common-protos"
+      # Pinned DAB explicitly requires django-oauth-toolkit<2.4.0.
+      - dependency-name: "django-oauth-toolkit"
+        versions:
+          - ">=2.4.0"
+      # Pinned EDA requires Django<5.3; its DAB dependency also requires <6.
+      - dependency-name: "django"
+        update-types:
+          - "version-update:semver-major"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "pip"
+    directories:
       - "/.devcontainer"
       - "/images/ee-base"
       - "/images/ee-builder"
       - "/images/dev-tools"
       - "/images/dab-security"
-      - "/images/runtime-security"
       - "/images/ee-base/pip-security"
     schedule:
       interval: "weekly"
@@ -88,6 +133,10 @@ updates:
           - "minor"
           - "patch"
     ignore:
+      # Telemetry is coordinated manually with the Hub Dockerfile and AWX.
+      - dependency-name: "opentelemetry-*"
+      - dependency-name: "protobuf"
+      - dependency-name: "googleapis-common-protos"
       # Pinned DAB explicitly requires django-oauth-toolkit<2.4.0.
       - dependency-name: "django-oauth-toolkit"
         versions:
