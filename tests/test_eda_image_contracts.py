@@ -40,14 +40,23 @@ def test_awx_telemetry_upgrades_are_atomic_and_runtime_checked() -> None:
         "protobuf", "googleapis-common-protos", "opentelemetry-*",
     }
     assert {entry["dependency-name"] for entry in pip["ignore"]} == {
-        "django", "django-oauth-toolkit", "ansible-core",
+        "django", "django-oauth-toolkit", "ansible-core", "cryptography",
         "opentelemetry-*", "protobuf", "googleapis-common-protos",
     }
     assert pip["directories"] == ["/images/runtime-security"]
     ansible = next(entry for entry in pip["ignore"] if entry["dependency-name"] == "ansible-core")
     assert ansible["versions"] == [">=2.22.0"]
+    dab = next(update for update in dependabot["updates"]
+               if update["package-ecosystem"] == "pip"
+               and "/images/dab-security" in update.get("directories", []))
+    assert dab["directories"] == ["/images/dab-security"]
+    for entry in (pip, dab):
+        ignores = {item["dependency-name"]: item for item in entry["ignore"]}
+        assert ignores["cryptography"]["versions"] == [">=51.0.0"]
+        assert ignores["django"]["versions"] == [">=5.3.0"]
     other = next(update for update in dependabot["updates"]
-                 if update["package-ecosystem"] == "pip" and update is not pip)
+                 if update["package-ecosystem"] == "pip" and update not in (pip, dab))
+    assert "cryptography" not in {entry["dependency-name"] for entry in other["ignore"]}
     assert "ansible-core" not in {entry["dependency-name"] for entry in other["ignore"]}
     assert {"opentelemetry-*", "protobuf", "googleapis-common-protos"} <= {
         entry["dependency-name"] for entry in other["ignore"]

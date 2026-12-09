@@ -82,6 +82,10 @@ updates:
           - "minor"
           - "patch"
     ignore:
+      # EDA and DAB source compatibility requires cryptography <51.
+      - dependency-name: "cryptography"
+        versions:
+          - ">=51.0.0"
       # These upstream runtime images still use Python 3.12.
       - dependency-name: "ansible-core"
         versions:
@@ -96,8 +100,54 @@ updates:
           - ">=2.4.0"
       # Pinned EDA requires Django<5.3; its DAB dependency also requires <6.
       - dependency-name: "django"
+        versions:
+          - ">=5.3.0"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "pip"
+    directories:
+      - "/images/dab-security"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    groups:
+      awx-telemetry:
+        patterns:
+          - "protobuf"
+          - "googleapis-common-protos"
+          - "opentelemetry-*"
+      python-patch-and-minor:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "ansible-core"
+          - "protobuf"
+          - "googleapis-common-protos"
+          - "opentelemetry-*"
         update-types:
-          - "version-update:semver-major"
+          - "minor"
+          - "patch"
+    ignore:
+      # DAB Fernet and authentication source compatibility requires cryptography <51.
+      - dependency-name: "cryptography"
+        versions:
+          - ">=51.0.0"
+      # Telemetry is coordinated manually with the Hub Dockerfile and AWX.
+      - dependency-name: "opentelemetry-*"
+      - dependency-name: "protobuf"
+      - dependency-name: "googleapis-common-protos"
+      # Pinned DAB explicitly requires django-oauth-toolkit<2.4.0.
+      - dependency-name: "django-oauth-toolkit"
+        versions:
+          - ">=2.4.0"
+      # Pinned EDA requires Django<5.3; its DAB dependency also requires <6.
+      - dependency-name: "django"
+        versions:
+          - ">=5.3.0"
     labels:
       - "dependencies"
     commit-message:
@@ -109,7 +159,6 @@ updates:
       - "/images/ee-base"
       - "/images/ee-builder"
       - "/images/dev-tools"
-      - "/images/dab-security"
       - "/images/ee-base/pip-security"
     schedule:
       interval: "weekly"
