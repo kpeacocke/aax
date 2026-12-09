@@ -39,8 +39,13 @@ echo "$PYTHON_SHA256  python.tar.xz" | sha256sum --check -
 tar -xf python.tar.xz --strip-components=1
 while read -r checksum filename; do
     revision="${filename%.patch}"
-    curl --fail --location --retry 3 --connect-timeout 30 --max-time 120 \
-        -o "$filename" "https://github.com/python/cpython/commit/$revision.patch"
+    # The reviewed HTTP runtime hunk is vendored; verify its exact bytes below.
+    if [ -f "/patches/$filename" ]; then
+        cp "/patches/$filename" "$filename"
+    else
+        curl --fail --location --retry 3 --connect-timeout 30 --max-time 120 \
+            -o "$filename" "https://github.com/python/cpython/commit/$revision.patch"
+    fi
     echo "$checksum  $filename" | sha256sum --check -
     apply_python_patch "$filename"
     cp "$filename" /output/usr/local/share/aax/python-security/
