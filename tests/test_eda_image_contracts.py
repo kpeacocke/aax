@@ -24,10 +24,10 @@ def test_awx_telemetry_upgrades_are_atomic_and_runtime_checked() -> None:
     assert pins["googleapis-common-protos"] == "1.76.0"
     for name, version in pins.items():
         if name.startswith("opentelemetry-"):
-            expected = "0.66b2" if name in {
+            expected = "0.66b3" if name in {
                 "opentelemetry-instrumentation", "opentelemetry-instrumentation-logging",
                 "opentelemetry-semantic-conventions",
-            } else "1.45.2"
+            } else "1.45.3"
             assert version == expected
     dockerfile = (ROOT / "images/runtime-security/Dockerfile").read_text()
     assert "--force-reinstall /tmp/aax-pip-wheels/*.whl" in dockerfile
@@ -40,7 +40,26 @@ def test_awx_telemetry_upgrades_are_atomic_and_runtime_checked() -> None:
         "protobuf", "googleapis-common-protos", "opentelemetry-*",
     }
     assert {entry["dependency-name"] for entry in pip["ignore"]} == {
-        "django", "django-oauth-toolkit",
+        "django", "django-oauth-toolkit", "ansible-core", "cryptography",
+        "opentelemetry-*", "protobuf", "googleapis-common-protos",
+    }
+    assert pip["directories"] == ["/images/runtime-security"]
+    ansible = next(entry for entry in pip["ignore"] if entry["dependency-name"] == "ansible-core")
+    assert ansible["versions"] == [">=2.22.0"]
+    dab = next(update for update in dependabot["updates"]
+               if update["package-ecosystem"] == "pip"
+               and "/images/dab-security" in update.get("directories", []))
+    assert dab["directories"] == ["/images/dab-security"]
+    for entry in (pip, dab):
+        ignores = {item["dependency-name"]: item for item in entry["ignore"]}
+        assert ignores["cryptography"]["versions"] == [">=51.0.0"]
+        assert ignores["django"]["versions"] == [">=5.3.0"]
+    other = next(update for update in dependabot["updates"]
+                 if update["package-ecosystem"] == "pip" and update not in (pip, dab))
+    assert "cryptography" not in {entry["dependency-name"] for entry in other["ignore"]}
+    assert "ansible-core" not in {entry["dependency-name"] for entry in other["ignore"]}
+    assert {"opentelemetry-*", "protobuf", "googleapis-common-protos"} <= {
+        entry["dependency-name"] for entry in other["ignore"]
     }
     assert pins["django-oauth-toolkit"] == "2.3.0"
     oauth = next(entry for entry in pip["ignore"] if entry["dependency-name"] == "django-oauth-toolkit")
