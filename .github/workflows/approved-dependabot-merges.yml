@@ -34,7 +34,7 @@ jobs:
             pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus)
             sha=$(jq -r '.headRefOid' <<< "$pr")
             if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
-              .author.login == "dependabot" or .author.login == "dependabot[bot]"
+              .author.is_bot == true and .author.login == "app/dependabot"
             ' <<< "$pr" >/dev/null; then
               continue
             fi
