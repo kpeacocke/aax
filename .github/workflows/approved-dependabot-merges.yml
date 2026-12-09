@@ -1,0 +1,68 @@
+name: Approved Dependabot merges
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+# Use a repository-scoped automation credential rather than GITHUB_TOKEN:
+# merges must trigger the normal push-driven release and publication workflows.
+permissions:
+  contents: read
+
+concurrency:
+  group: approved-dependabot-merges
+  cancel-in-progress: false
+
+jobs:
+  merge-approved:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Reconcile approved dependency updates
+        env:
+          GH_TOKEN: ${{ secrets.AAX_AUTOMERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::AAX_AUTOMERGE_TOKEN not configured; use native auto-merge on individual PRs."
+            exit 0
+          fi
+          # Trusted main workflow only; never check out or execute PR code.
+          prs=$(gh pr list --base main --state open --author 'app/dependabot' --limit 100 --json number)
+          while read -r number; do
+            pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus,autoMergeRequest)
+            sha=$(jq -r '.headRefOid' <<< "$pr")
+            if ! jq -e '
+              .author.is_bot == true and
+              (.author.login == "app/dependabot" or .author.login == "dependabot[bot]" or .author.login == "dependabot")
+            ' <<< "$pr" >/dev/null; then
+              continue
+            fi
+            if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
+              (.isCrossRepository | not) and (.isDraft | not) and
+              .reviewDecision != "CHANGES_REQUESTED" and
+              ([.reviews[] | select(.author.login == $owner and
+                (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+                | sort_by(.submittedAt) | last |
+                .state == "APPROVED" and .commit.oid == $sha)
+            ' <<< "$pr" >/dev/null; then
+              echo "PR #$number: no current owner approval"
+              continue
+            fi
+            if ! gh pr checks "$number" --required || ! gh pr checks "$number"; then
+              echo "PR #$number: checks not passing"
+              continue
+            fi
+            if [[ $(jq -r '.mergeStateStatus' <<< "$pr") != CLEAN ]]; then
+              echo "PR #$number: not cleanly mergeable"
+              continue
+            fi
+            # Native merge, with expected head; no administrative bypass.
+            # Only enable/merge after all checks and owner approval are verified.
+            gh pr merge "$number" --auto --squash --match-head-commit "$sha"
+            break
+          done < <(jq -r '.[].number' <<< "$prs")
