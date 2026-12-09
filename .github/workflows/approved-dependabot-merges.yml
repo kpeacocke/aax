@@ -5,11 +5,10 @@ on:
     - cron: '17,47 * * * *'
   workflow_dispatch:
 
+# Use a repository-scoped automation credential rather than GITHUB_TOKEN:
+# merges must trigger the normal push-driven release and publication workflows.
 permissions:
-  contents: write
-  pull-requests: read
-  checks: read
-  statuses: read
+  contents: read
 
 concurrency:
   group: approved-dependabot-merges
@@ -21,20 +20,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Merge only approved and checked dependency updates
+      - name: Reconcile approved dependency updates
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.AAX_AUTOMERGE_TOKEN }}
           GH_REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          # No checkout or execution of PR-controlled code in this privileged job.
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::AAX_AUTOMERGE_TOKEN not configured; use native auto-merge on individual PRs."
+            exit 0
+          fi
+          # Trusted main workflow only; never check out or execute PR code.
           prs=$(gh pr list --base main --state open --author 'app/dependabot' --limit 100 --json number)
           while read -r number; do
-            pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus)
+            pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus,autoMergeRequest)
             sha=$(jq -r '.headRefOid' <<< "$pr")
-            if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
-              .author.is_bot == true and .author.login == "app/dependabot"
+            if ! jq -e '
+              .author.is_bot == true and
+              (.author.login == "app/dependabot" or .author.login == "dependabot[bot]" or .author.login == "dependabot")
             ' <<< "$pr" >/dev/null; then
               continue
             fi
@@ -49,11 +53,7 @@ jobs:
               echo "PR #$number: no current owner approval"
               continue
             fi
-            if ! gh pr checks "$number" --required; then
-              echo "PR #$number: required checks not passing"
-              continue
-            fi
-            if ! gh pr checks "$number"; then
+            if ! gh pr checks "$number" --required || ! gh pr checks "$number"; then
               echo "PR #$number: checks not passing"
               continue
             fi
@@ -61,8 +61,8 @@ jobs:
               echo "PR #$number: not cleanly mergeable"
               continue
             fi
-            # Normal protected merge; no --admin, no bypass, no stale head.
-            gh pr merge "$number" --squash --match-head-commit "$sha"
-            # Re-evaluate the remaining PRs against the new base next run.
+            # Native merge, with expected head; no administrative bypass.
+            # Only enable/merge after all checks and owner approval are verified.
+            gh pr merge "$number" --auto --squash --match-head-commit "$sha"
             break
           done < <(jq -r '.[].number' <<< "$prs")
