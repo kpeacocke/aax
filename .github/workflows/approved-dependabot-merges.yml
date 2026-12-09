@@ -1,0 +1,68 @@
+name: Approved Dependabot merges
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+  checks: read
+  statuses: read
+
+concurrency:
+  group: approved-dependabot-merges
+  cancel-in-progress: false
+
+jobs:
+  merge-approved:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge only approved and checked dependency updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # No checkout or execution of PR-controlled code in this privileged job.
+          prs=$(gh pr list --base main --state open --author 'app/dependabot' --limit 100 --json number)
+          while read -r number; do
+            pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus)
+            sha=$(jq -r '.headRefOid' <<< "$pr")
+            if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
+              .author.login == "dependabot" or .author.login == "dependabot[bot]"
+            ' <<< "$pr" >/dev/null; then
+              continue
+            fi
+            if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
+              (.isCrossRepository | not) and (.isDraft | not) and
+              .reviewDecision != "CHANGES_REQUESTED" and
+              ([.reviews[] | select(.author.login == $owner and
+                (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+                | sort_by(.submittedAt) | last |
+                .state == "APPROVED" and .commit.oid == $sha)
+            ' <<< "$pr" >/dev/null; then
+              echo "PR #$number: no current owner approval"
+              continue
+            fi
+            if ! gh pr checks "$number" --required; then
+              echo "PR #$number: required checks not passing"
+              continue
+            fi
+            if ! gh pr checks "$number"; then
+              echo "PR #$number: checks not passing"
+              continue
+            fi
+            if [[ $(jq -r '.mergeStateStatus' <<< "$pr") != CLEAN ]]; then
+              echo "PR #$number: not cleanly mergeable"
+              continue
+            fi
+            # Normal protected merge; no --admin, no bypass, no stale head.
+            gh pr merge "$number" --squash --match-head-commit "$sha"
+            # Re-evaluate the remaining PRs against the new base next run.
+            break
+          done < <(jq -r '.[].number' <<< "$prs")
