@@ -1,4 +1,4 @@
-Django==5.2.19
+Django==5.2.20
 PyJWT==2.15.1
 Twisted==26.10.0
 # ansible-core 2.22 requires Python 3.13; this runtime uses Python 3.12.
