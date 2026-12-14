@@ -27,11 +27,11 @@ pyasn1==0.6.5
 urllib3==2.8.0
 wheel==0.48.0
 setuptools==84.2.1
-msal==1.39.0
+msal==1.40.0
 PyNaCl==1.6.2
 autobahn==26.11.2
-filelock==4.3.3
-idna==3.21
+filelock==4.5.0
+idna==3.22
 multidict==7.2.1
 oauthlib==4.0.1
 requests==2.34.2

@@ -2,7 +2,7 @@ cryptography==50.0.2
 msgpack==1.2.4
 setuptools==84.2.1
 urllib3==2.8.0
-msal==1.39.0
+msal==1.40.0
 pyOpenSSL==26.5.1
 ansible-pylibssh==1.4.0
-azure-cli==2.94.0
+azure-cli==2.94.1
