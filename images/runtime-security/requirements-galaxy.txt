@@ -9,5 +9,5 @@ pulp-ansible==0.30.4
 urllib3==2.8.0
 setuptools==84.2.1
 black==26.12.0
-filelock==4.3.3
+filelock==4.5.0
 GitPython==3.2.1
