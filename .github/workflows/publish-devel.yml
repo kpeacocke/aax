@@ -332,7 +332,7 @@ jobs:
           done
       - name: Upload bundle security findings
         if: always() && hashFiles(format('bundle-sarif/*-{0}.sarif', matrix.image)) != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: bundle-sarif
       - name: Preserve bundle provenance and security reports
