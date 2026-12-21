@@ -1,2 +1,2 @@
-filelock==4.3.3
-virtualenv==21.16.0
+filelock==4.6.2
+virtualenv==21.19.0
