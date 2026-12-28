@@ -3,4 +3,4 @@ ansible-core==2.21.7
 certifi==2026.11.20
 msgpack==1.2.4
 setuptools==84.2.1
-urllib3==2.8.0
+urllib3==2.8.1
